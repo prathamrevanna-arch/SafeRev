@@ -353,8 +353,20 @@ def get_findings(project_id: str, layout_version_id: str | None = None):
     with connect() as db:
         if layout_version_id:
             rows = db.execute(
-                "SELECT finding_json FROM rule_findings WHERE project_id=? AND layout_version_id=? ORDER BY created_at,rowid",
-                (project_id, layout_version_id),
+                """
+                SELECT finding_json FROM rule_findings
+                WHERE project_id=? AND layout_version_id=?
+                  AND (run_id = (
+                    SELECT run_id FROM analysis_runs
+                    WHERE project_id=? AND layout_version_id=?
+                    ORDER BY created_at DESC, rowid DESC LIMIT 1
+                  ) OR NOT EXISTS (
+                    SELECT 1 FROM analysis_runs
+                    WHERE project_id=? AND layout_version_id=?
+                  ))
+                ORDER BY created_at,rowid
+                """,
+                (project_id, layout_version_id, project_id, layout_version_id, project_id, layout_version_id),
             ).fetchall()
         else:
             rows = db.execute(

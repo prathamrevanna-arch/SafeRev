@@ -5,15 +5,19 @@ Compare building plan revisions, inspect deterministic five-rule review checks, 
 > **Demo Scope & Disclaimer:** SafeRev is an engineering review aid for synthetic demo plans using **illustrative, unverified** thresholds (`SafeRev Demo Illustrative v1`). It does **not** certify a building, establish code compliance, guarantee safe egress, or direct emergency response.
 >
 > - **Enabled demo rules (exact scope):** `R01` (Units & plan bounds), `R02` (Supported geometry validation), `R03` (Room-to-exit reachability), `R04` (Corridor clear width), `R07` (Exit-route obstruction).
-> - **Deferred (not enabled, evaluated, or counted in this demo):** `R05`, `R06`, `R08` (door width), `R09`, `R10`, and DXF drawing import (removed from demo UI entry points).
+> - **Deferred (not enabled, evaluated, or counted in this demo):** `R05`, `R06`, `R08` (door width), `R09`, and `R10`. DXF input is available only through the explicit inspection, layer-mapping, and scale-confirmation workflow in `frontend-new/`.
 
 ---
+
+## Supported frontend
+
+`frontend-new/` is the current SafeRev web app. Use it for local work and deployment builds. The older `frontend/` and `frontend-3d/` directories are retained as legacy work and are excluded from the current run instructions and CI.
 
 ## Prerequisites
 
 - **Python 3.11+** (verified locally on Python 3.11.16; GitHub Actions CI in `.github/workflows/pytest.yml` runs Python 3.12)
-- **Node.js 24** and `npm` (aligned with `.github/workflows/pytest.yml` and `frontend/package.json` dependencies Vite `8.4.0` / Vitest `5.1.2`)
-- **Platform:** Instructions below target a fresh checkout on **Windows (PowerShell)**. (CI also verifies the backend `pytest` suite and frontend build/test suite on `ubuntu-latest`.)
+- **Node.js 24** and `npm` (the supported `frontend-new/` app is built by GitHub Actions).
+- **Platform:** Instructions below target a fresh checkout on **Windows (PowerShell)**. CI verifies the backend `pytest` suite and builds `frontend-new/` on `ubuntu-latest`.
 
 ## First run
 
@@ -57,19 +61,17 @@ In Terminal 1 (from the repository root, with `.venv` activated), start the Fast
 python -m uvicorn backend.app.main:app --reload
 ```
 
-In Terminal 2, install frontend dependencies and start the React/Vite dev server:
+In Terminal 2, start the supported React/Vite frontend:
 
 ```powershell
-cd frontend
+Set-Location frontend-new
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, click **Get started**, and choose one of the scenarios loaded from `GET /api/v1/demo/scenarios`:
-- **`c03-single-plan`** (single-plan flow on `fixtures/layouts/c03_vB.json`)
-- **`c03-ab-revision`** (A/B revision comparison between `fixtures/layouts/c03_vA.json` and `fixtures/layouts/c03_vB.json`, plus full five-rule assessment on proposed B)
+Open `http://127.0.0.1:5176`. This is the only frontend CI builds; its Vite proxy sends `/health` and `/api` requests to the backend on port `8000`. Use the project workflow to create or open a project, add a sample or plan file, and run a single-plan review or A/B comparison.
 
-To upload custom plans via **Upload JSON plans**, files must match SafeRev's canonical `LayoutDocument` JSON schema (`layout_version_id`, `units: "m"`, `source_units`, `unit_resolution_status`, `transform`, ordered `bounds`, and valid `elements` with closed meter-based coordinates). Non-rectangular corridors require a complete `properties.spine`; branching T/Y corridors must be split into non-overlapping mapped corridor segments or supplied with a complete supported spine, otherwise `R04` may return `INDETERMINATE`. Arbitrary JSON schemas and DXF imports are **not** supported (`422` / schema error), and only the five enabled demo rules (`R01`, `R02`, `R03`, `R04`, `R07`) are evaluated (`R05`, `R06`, `R08`, `R09`, `R10` remain deferred).
+Custom JSON plans must match SafeRev’s canonical `LayoutDocument` schema (`layout_version_id`, `units: "m"`, `source_units`, `unit_resolution_status`, `transform`, ordered `bounds`, and valid `elements` with closed meter-based coordinates). DXF files use a separate inspection and explicit layer-mapping/scale-confirmation flow before the backend normalizes them. Non-rectangular corridors require a complete `properties.spine`; branching T/Y corridors must be split into non-overlapping mapped corridor segments or supplied with a complete supported spine, otherwise `R04` may return `INDETERMINATE`. Arbitrary JSON schemas are **not** supported (`422` / schema error), and only the five enabled demo rules (`R01`, `R02`, `R03`, `R04`, `R07`) are evaluated (`R05`, `R06`, `R08`, `R09`, `R10` remain deferred).
 
 ### Architecture & authority boundaries
 
@@ -89,12 +91,11 @@ python -m pytest
 python -m ruff check backend
 ```
 
-From `frontend/` after `npm ci`:
+From `frontend-new/` after `npm ci`:
 
 ```powershell
-# Frontend TypeScript check, production build, and Vitest suite
+# Frontend TypeScript check and production build (also run in CI)
 npm run build
-npm test
 ```
 
 ---

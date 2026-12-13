@@ -1,5 +1,7 @@
 # SafeRev 3D plan review
 
+> **Legacy build — not the supported app.** The current SafeRev frontend is in [../frontend-new](../frontend-new). Follow the repository [README](../README.md); do not start this app for the current site.
+
 This is an isolated React, TypeScript, Vite, and Three.js frontend for the SafeRev Round 2 plan-viewing step. It lives in its own folder and does not replace or edit the existing `frontend/` app or backend.
 
 ## What it does

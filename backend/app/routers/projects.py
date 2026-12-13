@@ -123,6 +123,26 @@ def create_project(payload: ProjectCreate):
     }
 
 
+@router.get("/projects")
+def list_projects():
+    """Return saved projects and their most recent A/B plan versions."""
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT p.project_id, p.name, p.profile_version_id, p.created_at,
+                (SELECT lv.layout_version_id FROM layout_versions lv
+                 WHERE lv.project_id = p.project_id AND lv.version_label = 'A'
+                 ORDER BY lv.created_at DESC, lv.rowid DESC LIMIT 1) AS layout_a_version_id,
+                (SELECT lv.layout_version_id FROM layout_versions lv
+                 WHERE lv.project_id = p.project_id AND lv.version_label = 'B'
+                 ORDER BY lv.created_at DESC, lv.rowid DESC LIMIT 1) AS layout_b_version_id
+            FROM projects p
+            ORDER BY p.created_at DESC, p.rowid DESC
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @router.get("/projects/{project_id}")
 def get_project(project_id: str):
     with connect() as db:
@@ -132,10 +152,12 @@ def get_project(project_id: str):
         if p is None:
             raise HTTPException(404, "Project not found")
         versions = db.execute(
-            "SELECT version_label,layout_version_id FROM layout_versions WHERE project_id=?",
+            "SELECT version_label,layout_version_id FROM layout_versions WHERE project_id=? ORDER BY created_at DESC,rowid DESC",
             (project_id,),
         ).fetchall()
-    latest = {row["version_label"]: row["layout_version_id"] for row in versions}
+    latest = {}
+    for row in versions:
+        latest.setdefault(row["version_label"], row["layout_version_id"])
     profile_id = p["profile_version_id"]
     profile = get_demo_profile(profile_id) if profile_id else None
     return {
@@ -146,6 +168,42 @@ def get_project(project_id: str):
         "layout_a_version_id": latest.get("A"),
         "layout_b_version_id": latest.get("B"),
     }
+
+
+@router.get("/projects/{project_id}/layouts")
+def list_project_layouts(project_id: str):
+    """Return immutable plan versions, including geometry needed to reopen a review."""
+    with connect() as db:
+        if db.execute(
+            "SELECT 1 FROM projects WHERE project_id=?", (project_id,)
+        ).fetchone() is None:
+            raise HTTPException(404, "Project not found")
+        rows = db.execute(
+            """
+            SELECT layout_version_id, version_label, layout_json, created_at
+            FROM layout_versions
+            WHERE project_id=?
+            ORDER BY created_at ASC, rowid ASC
+            """,
+            (project_id,),
+        ).fetchall()
+    layouts = []
+    for row in rows:
+        try:
+            layout = LayoutDocument.model_validate_json(row["layout_json"])
+        except ValueError as exc:
+            raise HTTPException(
+                500, f"Saved layout {row['layout_version_id']} is invalid: {exc}"
+            ) from exc
+        layouts.append(
+            {
+                "layout_version_id": row["layout_version_id"],
+                "version_label": row["version_label"],
+                "created_at": row["created_at"],
+                "layout": layout,
+            }
+        )
+    return {"project_id": project_id, "layouts": layouts}
 
 
 @router.post("/projects/{project_id}/layouts", status_code=201)

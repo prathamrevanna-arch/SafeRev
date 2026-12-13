@@ -1,13 +1,13 @@
-name: pytest
+name: SafeRev checks
 on:
   push:
-    branches: [main, dev-a/spatial-dxf-viewer, dev-b/agnes-verification]
+    branches: [main, dev-a/spatial-dxf-viewer, dev-b/agnes-verification, feature/round2-3d-viewer]
   pull_request:
     branches: [main]
 permissions:
   contents: read
 jobs:
-  pytest:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,8 +20,6 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --prefix frontend
-      - run: npm --prefix frontend run build
-      - run: npm --prefix frontend test
-
+          cache-dependency-path: frontend-new/package-lock.json
+      - run: npm ci --prefix frontend-new
+      - run: npm --prefix frontend-new run build

@@ -741,7 +741,7 @@ def get_project_report(project_id: str):
             raise HTTPException(404, "Project not found")
 
         version_rows = db.execute(
-            "SELECT version_label, layout_version_id FROM layout_versions WHERE project_id = ?",
+            "SELECT version_label, layout_version_id FROM layout_versions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC",
             (project_id,),
         ).fetchall()
         finding_rows = db.execute(
@@ -796,9 +796,9 @@ def get_project_report(project_id: str):
             (project_id,),
         ).fetchall()
 
-    latest_versions = {
-        row["version_label"]: row["layout_version_id"] for row in version_rows
-    }
+    latest_versions = {}
+    for row in version_rows:
+        latest_versions.setdefault(row["version_label"], row["layout_version_id"])
     project_keys = set(project_row.keys()) if hasattr(project_row, "keys") else set()
     profile_id = (
         project_row["profile_version_id"]
