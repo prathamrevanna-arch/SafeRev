@@ -1,3 +1,5 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
   base = "frontend-new"
   command = "npm ci --include=dev && npm run build"
@@ -5,3 +7,15 @@
 
 [build.environment]
   NODE_VERSION = "24"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://saferev-api-gg07.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/health"
+  to = "https://saferev-api-gg07.onrender.com/health"
+  status = 200
+  force = true
