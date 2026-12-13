@@ -180,6 +180,42 @@ def get_project(project_id: str):
     }
 
 
+@router.get("/projects/{project_id}/layouts")
+def list_layouts(project_id: str):
+    """Return every saved layout version of a project, oldest first."""
+    with connect() as db:
+        if (
+            db.execute(
+                "SELECT 1 FROM projects WHERE project_id=?", (project_id,)
+            ).fetchone()
+            is None
+        ):
+            raise HTTPException(404, "Project not found")
+        rows = db.execute(
+            """
+            SELECT layout_version_id, version_label, layout_json, created_at
+            FROM layout_versions
+            WHERE project_id=?
+            ORDER BY created_at ASC, rowid ASC
+            """,
+            (project_id,),
+        ).fetchall()
+    layouts = []
+    for row in rows:
+        document = LayoutDocument.model_validate_json(row["layout_json"])
+        _, warnings = validate_geometry(document)
+        layouts.append(
+            {
+                "layout_version_id": row["layout_version_id"],
+                "version_label": row["version_label"],
+                "warnings": warnings,
+                "created_at": row["created_at"],
+                "layout": document,
+            }
+        )
+    return {"project_id": project_id, "layouts": layouts}
+
+
 @router.post("/projects/{project_id}/layouts", status_code=201)
 def upload_layout(project_id: str, payload: LayoutUpload):
     with connect() as db:
