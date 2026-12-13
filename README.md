@@ -11,7 +11,7 @@ Compare building plan revisions, inspect deterministic five-rule review checks, 
 
 ## Supported frontend
 
-`frontend-new/` is the current SafeRev web app. Netlify uses npm to build it and publishes `frontend-new/dist`. The older `frontend/` app is retained as legacy work and is not deployed.
+`frontend-new/` is the active SafeRev web app. Netlify uses npm to build it and publishes `frontend-new/dist`.
 
 Netlify serves the frontend only. The project, review, and Agnes features require a running FastAPI backend reachable through `/health` and `/api/v1` on the same origin. The Vite development proxy provides that routing locally, not on Netlify.
 
@@ -19,7 +19,7 @@ Netlify serves the frontend only. The project, review, and Agnes features requir
 
 - **Python 3.11+** (verified locally on Python 3.11.16; GitHub Actions CI in `.github/workflows/pytest.yml` runs Python 3.12)
 - **Node.js 24** and `npm` (used by Netlify and `.github/workflows/pytest.yml`)
-- **Platform:** Instructions below target a fresh checkout on **Windows (PowerShell)**. (CI also verifies the backend `pytest` suite and frontend build/test suite on `ubuntu-latest`.)
+- **Platform:** Instructions below target a fresh checkout on **Windows (PowerShell)**. (CI also verifies the backend `pytest` suite and `frontend-new/` build on `ubuntu-latest`.)
 
 ## First run
 
