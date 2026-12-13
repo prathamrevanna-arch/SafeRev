@@ -96,6 +96,38 @@ def get_demo_scenario_detail(scenario_id: str) -> DemoScenarioDetail:
     return detail
 
 
+@router.get("/projects")
+def list_projects():
+    """Return saved projects with their most recently saved A and B plan IDs."""
+    with connect() as db:
+        rows = db.execute(
+            """
+            SELECT
+                p.project_id,
+                p.name,
+                p.profile_version_id,
+                p.created_at,
+                (
+                    SELECT lv.layout_version_id
+                    FROM layout_versions AS lv
+                    WHERE lv.project_id = p.project_id AND lv.version_label = 'A'
+                    ORDER BY lv.created_at DESC, lv.rowid DESC
+                    LIMIT 1
+                ) AS layout_a_version_id,
+                (
+                    SELECT lv.layout_version_id
+                    FROM layout_versions AS lv
+                    WHERE lv.project_id = p.project_id AND lv.version_label = 'B'
+                    ORDER BY lv.created_at DESC, lv.rowid DESC
+                    LIMIT 1
+                ) AS layout_b_version_id
+            FROM projects AS p
+            ORDER BY p.created_at DESC, p.project_id DESC
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @router.post("/projects", status_code=201)
 def create_project(payload: ProjectCreate):
     pid = str(uuid.uuid4())
