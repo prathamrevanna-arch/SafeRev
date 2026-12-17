@@ -1,3 +1,5 @@
+> [Current workflow, setup and deployment notes](docs/verified-repairs.md). Earlier demo descriptions below are historical where they differ.
+
 Here is the **complete, locked agreement and execution plan** formatted so you can paste it directly into ChatGPT as your authoritative project reference, followed by your exact step-by-step action list as **Developer B**.
 
 ### Part A: Copy-Paste Reference for ChatGPT (`PROJECT_ALIGNMENT.md` Summary)

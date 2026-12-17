@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -8,6 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backend.app.access import require_project
 from backend.app.ai.agnes_client import (
     AgnesClient,
     AgnesProposalResponse,
@@ -22,6 +24,7 @@ from backend.app.ai.context_builder import (
 )
 from backend.app.db import connect
 from backend.app.engine.applier import apply_proposal
+from backend.app.engine.placement import Preferences, placements
 from backend.app.engine.profiles import get_demo_profile
 from backend.app.engine.rules import assess_layout
 from backend.app.engine.scenarios import get_demo_scenario
@@ -35,6 +38,7 @@ from backend.app.models.layout import (
     RuleFinding,
 )
 from backend.app.models.verification import ProposalAction, VerificationResult
+from backend.app.routers.analysis import _execute_and_persist_assessment
 
 router = APIRouter()
 MAX_VERIFICATION_ITERATIONS = MAX_PRIOR_ATTEMPTS
@@ -47,6 +51,8 @@ class AgnesRunRequest(BaseModel):
     target_finding_key: str = Field(min_length=1)
     objective: str = Field(min_length=1)
     profile_version_id: str = Field(min_length=1)
+    ask_provider: bool = True
+    preferences: Preferences | None = None
     demo_seed: Literal["scn-10-regression"] | None = None
 
     @field_validator("objective")
@@ -93,6 +99,7 @@ class AgnesRunResponse(BaseModel):
     run_id: str
     profile_version_id: str
     objective: str
+    alternatives: list[VerifyResponse] = Field(default_factory=list)
     result: VerifyResponse | None = None
     attempts: list[AgnesRunAttempt] = Field(default_factory=list)
     total_transport_retries: int = 0
@@ -101,6 +108,7 @@ class AgnesRunResponse(BaseModel):
     cost_status: str | None = None
     stop_reason: str | None = None
     seeded_demo: bool = False
+    state: Literal["RUNNING", "COMPLETE", "FAILED", "EXPIRED"] = "COMPLETE"
 
 
 class ApprovalCreate(BaseModel):
@@ -118,13 +126,16 @@ class ApprovalRecord(BaseModel):
     decision: Literal["APPROVED", "REJECTED"]
     reviewer_note: str
     decided_at: str
+    adopted_id: str | None = None
 
 
 def get_agnes_client() -> AgnesClient:
     return AgnesClient()
 
 
-def _matches_seeded_scenario(layout: LayoutDocument, scenario_layout: LayoutDocument) -> bool:
+def _matches_seeded_scenario(
+    layout: LayoutDocument, scenario_layout: LayoutDocument
+) -> bool:
     """Require the curated plan's actual geometry before allowing its seeded action."""
     if (
         layout.units != scenario_layout.units
@@ -140,7 +151,9 @@ def _matches_seeded_scenario(layout: LayoutDocument, scenario_layout: LayoutDocu
             element.id: {
                 "type": element.type,
                 "geometry": element.geometry.model_dump(mode="json"),
-                "properties": element.properties.model_dump(mode="json", exclude_none=True),
+                "properties": element.properties.model_dump(
+                    mode="json", exclude_none=True
+                ),
             }
             for element in source.elements
         }
@@ -180,7 +193,9 @@ def _persist_attempt(
                 attempt.status,
                 proposal_id,
                 verification_id,
-                attempt.proposal.model_dump_json() if attempt.proposal is not None else None,
+                attempt.proposal.model_dump_json()
+                if attempt.proposal is not None
+                else None,
                 attempt.feedback,
                 attempt.transport_retries,
                 (
@@ -212,7 +227,9 @@ def _finalize_run(response: AgnesRunResponse) -> AgnesRunResponse:
             WHERE run_id = ?
             """,
             (
-                response.result.verification_id if response.result is not None else None,
+                response.result.verification_id
+                if response.result is not None
+                else None,
                 response.total_transport_retries,
                 response.model,
                 json.dumps(response.usage),
@@ -232,7 +249,9 @@ def run_agnes_cycle(
 ):
     profile = get_demo_profile(payload.profile_version_id)
     if profile is None:
-        raise HTTPException(422, f"Unknown profile_version_id: {payload.profile_version_id}")
+        raise HTTPException(
+            422, f"Unknown profile_version_id: {payload.profile_version_id}"
+        )
 
     with connect() as db:
         layout_row = db.execute(
@@ -242,6 +261,7 @@ def run_agnes_cycle(
         if layout_row is None:
             raise HTTPException(404, "Layout version not found")
         project_id = layout_row["project_id"]
+        require_project(project_id)
         project_row = db.execute(
             "SELECT profile_version_id FROM projects WHERE project_id = ?",
             (project_id,),
@@ -255,7 +275,11 @@ def run_agnes_cycle(
         elif project_row is not None:
             db.execute(
                 "UPDATE projects SET profile_version_id = ?, rule_config_json = ? WHERE project_id = ?",
-                (profile.profile_version_id, profile.rule_config.model_dump_json(), project_id),
+                (
+                    profile.profile_version_id,
+                    profile.rule_config.model_dump_json(),
+                    project_id,
+                ),
             )
 
     run_id = str(uuid.uuid4())
@@ -306,15 +330,22 @@ def run_agnes_cycle(
         return initial_response
 
     target_finding = next(
-        (f for f in before_assessment.findings if f.finding_key == payload.target_finding_key),
+        (
+            f
+            for f in before_assessment.findings
+            if f.finding_key == payload.target_finding_key
+        ),
         None,
     )
     if target_finding is None:
         raise HTTPException(
-            422, f"Target finding '{payload.target_finding_key}' not found in assessment."
+            422,
+            f"Target finding '{payload.target_finding_key}' not found in assessment.",
         )
     if target_finding.status != "FAIL":
-        raise HTTPException(422, "Only a currently failing finding can be sent for a fix proposal.")
+        raise HTTPException(
+            422, "Only a currently failing finding can be sent for a fix proposal."
+        )
 
     with connect() as db:
         existing = db.execute(
@@ -336,6 +367,7 @@ def run_agnes_cycle(
                 ),
             )
         placeholder_resp = AgnesRunResponse(
+            state="RUNNING",
             run_id=run_id,
             profile_version_id=profile.profile_version_id,
             objective=payload.objective,
@@ -357,6 +389,142 @@ def run_agnes_cycle(
                 payload.objective,
                 placeholder_resp.model_dump_json(),
             ),
+        )
+
+    if payload.preferences and not payload.demo_seed:
+        choices = []
+        deadline = time.monotonic() + 6
+        options = placements(
+            layout, target_finding, payload.preferences, time.monotonic() + 2
+        )
+        for _, proposal in options[:40]:
+            if time.monotonic() > deadline or len(choices) == 3:
+                break
+            if any(
+                c.proposal.element_id == proposal.element_id
+                and abs(c.proposal.dx - proposal.dx) + abs(c.proposal.dy - proposal.dy)
+                < 0.5
+                for c in choices
+            ):
+                continue
+            applied = apply_proposal(layout, proposal)
+            if not applied.valid or not applied.working_copy:
+                continue
+            child = applied.working_copy
+            after = preserve_r07_target_pair(
+                target_finding_key=target_finding.finding_key,
+                after_layout=child,
+                before_assessment=before_assessment,
+                after_assessment=assess_layout(child, profile),
+                profile=profile,
+            )
+            check = evaluate_assessment_verification(
+                target_finding.finding_key,
+                before_assessment,
+                after,
+                child.layout_version_id,
+            )
+            if check.status != "RESOLVED":
+                continue
+            pid = str(uuid.uuid4())
+            choice = VerifyResponse(
+                verification_id=check.verification_id,
+                proposal_id=pid,
+                finding_id=target_finding_id,
+                iteration=len(choices) + 1,
+                profile_version_id=profile.profile_version_id,
+                proposal=proposal,
+                verification=check,
+                working_copy=child,
+                before_findings=before_assessment.findings,
+                after_findings=after.findings,
+                before_assessment=before_assessment,
+                after_assessment=after,
+            )
+            with connect() as db:
+                db.execute(
+                    "INSERT INTO proposals(proposal_id,finding_id,proposal_json,iteration) VALUES(?,?,?,?)",
+                    (
+                        pid,
+                        target_finding_id,
+                        proposal.model_dump_json(),
+                        choice.iteration,
+                    ),
+                )
+                db.execute(
+                    "INSERT INTO verifications(verification_id,proposal_id,verification_json) VALUES(?,?,?)",
+                    (check.verification_id, pid, choice.model_dump_json()),
+                )
+                db.execute(
+                    "INSERT INTO candidates VALUES(?,?,?,NULL,?)",
+                    (
+                        check.verification_id,
+                        layout.layout_version_id,
+                        child.layout_version_id,
+                        "v2",
+                    ),
+                )
+            choices.append(choice)
+        model = "Placement search"
+        status = "not_applicable"
+        usage = {}
+        note = None
+        retries = 0
+        if choices and payload.ask_provider:
+            objective = (
+                payload.objective
+                + " Select one exact action from this checked list and explain why. Preserve element_id, dx and dy. "
+                + json.dumps([c.proposal.model_dump() for c in choices])
+            )
+            context = build_proposal_context(
+                layout, target_finding, profile.rule_config, objective=objective
+            )
+            if isinstance(agnes_client, AgnesClient):
+                agnes_client.deadline = deadline + 12
+            try:
+                reply = agnes_client.propose_fix(context)
+                usage = reply.usage
+                status = reply.cost_status
+                retries = reply.transient_retries
+                act = reply.proposal
+                match = next(
+                    (
+                        i
+                        for i, c in enumerate(choices)
+                        if act.action == "move_element"
+                        and (act.element_id, act.dx, act.dy)
+                        == (c.proposal.element_id, c.proposal.dx, c.proposal.dy)
+                    ),
+                    None,
+                )
+                if match is not None:
+                    model = reply.model
+                    choices.insert(0, choices.pop(match))
+                    note = "Agnes recommendation · " + act.reason
+                else:
+                    note = "Agnes did not select an exact checked move. Showing ranked geometric options."
+            except (AgnesTerminalError, AgnesTransientError, AgnesResponseError) as exc:
+                note = "Agnes unavailable. Showing ranked geometric options."
+                retries = exc.transient_retries
+                status = "unconfirmed"
+                usage = getattr(agnes_client, "last_usage", {})
+        return _finalize_run(
+            AgnesRunResponse(
+                run_id=run_id,
+                profile_version_id=profile.profile_version_id,
+                objective=payload.objective
+                + " "
+                + payload.preferences.model_dump_json(),
+                model=model,
+                cost_status=status,
+                usage=usage,
+                total_transport_retries=retries,
+                result=choices[0] if choices else None,
+                alternatives=choices,
+                stop_reason=note
+                if choices
+                else "No verified placement found within the search limits. Review locked items, allowed room, access space or maximum distance.",
+            )
         )
 
     if target_finding.status == "INDETERMINATE":
@@ -387,7 +555,13 @@ def run_agnes_cycle(
     rejected_proposal: ProposalAction | None = None
     validation_feedback: str | None = None
 
+    deadline = time.monotonic() + 25
+    if isinstance(agnes_client, AgnesClient):
+        agnes_client.deadline = deadline
     for attempt_num in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+        if time.monotonic() >= deadline:
+            stop_reason = "Review deadline reached"
+            break
         context = build_proposal_context(
             layout=best_layout,
             finding=best_target_finding,
@@ -419,6 +593,9 @@ def run_agnes_cycle(
                     validation_feedback=validation_feedback,
                 )
         except AgnesResponseError as exc:
+            last_cost_status = "unconfirmed"
+            for k, n in getattr(agnes_client, "last_usage", {}).items():
+                total_usage[k] = total_usage.get(k, 0) + n
             retries_used = getattr(exc, "transient_retries", 0)
             total_transport_retries += retries_used
             feedback_msg = str(exc)
@@ -464,6 +641,7 @@ def run_agnes_cycle(
                     usage=total_usage,
                     cost_status=last_cost_status,
                     stop_reason=err_msg,
+                    state="FAILED",
                     seeded_demo=payload.demo_seed is not None,
                 )
             )
@@ -486,7 +664,12 @@ def run_agnes_cycle(
         with connect() as db:
             db.execute(
                 "INSERT INTO proposals(proposal_id, finding_id, proposal_json, iteration) VALUES(?,?,?,?)",
-                (proposal_id, target_finding_id, proposal.model_dump_json(), attempt_num),
+                (
+                    proposal_id,
+                    target_finding_id,
+                    proposal.model_dump_json(),
+                    attempt_num,
+                ),
             )
 
         if proposal.action == "flag_for_manual_redesign":
@@ -501,7 +684,9 @@ def run_agnes_cycle(
                 verification=None,
             )
             attempts.append(manual_attempt)
-            _persist_attempt(run_id=run_id, attempt=manual_attempt, proposal_id=proposal_id)
+            _persist_attempt(
+                run_id=run_id, attempt=manual_attempt, proposal_id=proposal_id
+            )
             stop_reason = manual_reason
             break
 
@@ -575,8 +760,12 @@ def run_agnes_cycle(
             "profile_version_id": profile.profile_version_id,
             "verification": verification.model_dump(mode="json"),
             "working_copy": apply_result.working_copy.model_dump(mode="json"),
-            "before_findings": [f.model_dump(mode="json") for f in attempt_before_assessment.findings],
-            "after_findings": [f.model_dump(mode="json") for f in after_assessment.findings],
+            "before_findings": [
+                f.model_dump(mode="json") for f in attempt_before_assessment.findings
+            ],
+            "after_findings": [
+                f.model_dump(mode="json") for f in after_assessment.findings
+            ],
             "before_assessment": attempt_before_assessment.model_dump(mode="json"),
             "after_assessment": after_assessment.model_dump(mode="json"),
         }
@@ -584,6 +773,16 @@ def run_agnes_cycle(
             db.execute(
                 "INSERT INTO verifications(verification_id, proposal_id, verification_json) VALUES(?,?,?)",
                 (verification_id, proposal_id, json.dumps(record_payload)),
+            )
+
+            db.execute(
+                "INSERT INTO candidates VALUES(?,?,?,NULL,?)",
+                (
+                    verification_id,
+                    layout.layout_version_id,
+                    apply_result.working_copy.layout_version_id,
+                    "v2",
+                ),
             )
 
         verify_resp = VerifyResponse(
@@ -655,9 +854,7 @@ def run_agnes_cycle(
             stop_reason = None
             break
         if verification.status == "INDETERMINATE":
-            stop_reason = (
-                "INDETERMINATE: a required result needs reviewer input; automatic retries stopped."
-            )
+            stop_reason = "INDETERMINATE: a required result needs reviewer input; automatic retries stopped."
             break
         if payload.demo_seed is not None:
             stop_reason = (
@@ -690,9 +887,25 @@ def run_agnes_cycle(
     )
 
 
-@router.post("/verifications/{ver_id}/approve", status_code=201, response_model=ApprovalRecord)
+@router.post(
+    "/verifications/{ver_id}/approve", status_code=201, response_model=ApprovalRecord
+)
 def approve_verification(ver_id: str, payload: ApprovalCreate):
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute(
+            "SELECT a.*, c.adopted_id FROM approvals a LEFT JOIN candidates c USING(verification_id) WHERE a.verification_id=? ORDER BY a.rowid DESC LIMIT 1",
+            (ver_id,),
+        ).fetchone()
+        if existing:
+            if (
+                existing["decision"] != payload.decision
+                or existing["reviewer_note"] != payload.reviewer_note.strip()
+            ):
+                raise HTTPException(
+                    409, "A different decision is already recorded for this candidate."
+                )
+            return ApprovalRecord(**dict(existing))
         ver_row = db.execute(
             "SELECT verification_json FROM verifications WHERE verification_id = ?",
             (ver_id,),
@@ -715,11 +928,68 @@ def approve_verification(ver_id: str, payload: ApprovalCreate):
                 ),
             )
 
+        adopted_id = None
+        if payload.decision == "APPROVED" and v_status == "RESOLVED":
+            base = db.execute(
+                """SELECT l.*,c.engine,c.child_id FROM candidates c
+                        JOIN layout_versions l ON c.parent_id=l.layout_version_id WHERE c.verification_id=?""",
+                (ver_id,),
+            ).fetchone()
+            if not base or base["engine"] != "v2":
+                raise HTTPException(409, "Recheck this older proposal before adoption.")
+            pid = base["project_id"]
+            current = db.execute(
+                "SELECT layout_version_id FROM layout_versions WHERE project_id=? AND version_label=? ORDER BY rowid DESC LIMIT 1",
+                (pid, base["version_label"]),
+            ).fetchone()
+            if current[0] != base["layout_version_id"]:
+                raise HTTPException(
+                    409, "A newer plan exists. Reopen it and run review again."
+                )
+            profile = get_demo_profile(ver_data["profile_version_id"])
+            prior = LayoutDocument.model_validate_json(base["layout_json"])
+            child = LayoutDocument.model_validate(ver_data["working_copy"])
+            child.version_label = prior.version_label
+            child.layout_version_id = str(uuid.uuid4())
+            key = ver_data["verification"]["target_finding_key"]
+            before = assess_layout(prior, profile)
+            after = preserve_r07_target_pair(
+                target_finding_key=key,
+                after_layout=child,
+                before_assessment=before,
+                after_assessment=assess_layout(child, profile),
+                profile=profile,
+            )
+            if (
+                evaluate_assessment_verification(key, before, after).status
+                != "RESOLVED"
+            ):
+                raise HTTPException(
+                    409, "Reverification against the saved source failed."
+                )
+            adopted_id = child.layout_version_id
+            db.execute(
+                "INSERT INTO layout_versions VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
+                (adopted_id, pid, child.version_label, child.model_dump_json()),
+            )
+            _execute_and_persist_assessment(
+                pid, child, profile, allow_engine_fallback=False, connection=db
+            )
+            db.execute(
+                "UPDATE candidates SET adopted_id=? WHERE verification_id=?",
+                (adopted_id, ver_id),
+            )
         approval_id = str(uuid.uuid4())
         decided_at = datetime.now(UTC).isoformat()
         db.execute(
             "INSERT INTO approvals(approval_id, verification_id, decision, reviewer_note, decided_at) VALUES(?,?,?,?,?)",
-            (approval_id, ver_id, payload.decision, payload.reviewer_note.strip(), decided_at),
+            (
+                approval_id,
+                ver_id,
+                payload.decision,
+                payload.reviewer_note.strip(),
+                decided_at,
+            ),
         )
 
     return ApprovalRecord(
@@ -728,11 +998,15 @@ def approve_verification(ver_id: str, payload: ApprovalCreate):
         decision=payload.decision,
         reviewer_note=payload.reviewer_note.strip(),
         decided_at=decided_at,
+        adopted_id=adopted_id,
     )
 
 
 @router.get("/projects/{project_id}/report")
-def get_project_report(project_id: str):
+def get_project_report(
+    project_id: str, offset: int = 0, layout_version_id: str | None = None
+):
+    offset = max(offset, 0)
     with connect() as db:
         project_row = db.execute(
             "SELECT * FROM projects WHERE project_id = ?", (project_id,)
@@ -741,12 +1015,14 @@ def get_project_report(project_id: str):
             raise HTTPException(404, "Project not found")
 
         version_rows = db.execute(
-            "SELECT version_label, layout_version_id FROM layout_versions WHERE project_id = ?",
+            "SELECT version_label, layout_version_id FROM layout_versions WHERE project_id = ? ORDER BY rowid",
             (project_id,),
         ).fetchall()
+        heads = {row["version_label"]: row["layout_version_id"] for row in version_rows}
+        selected = layout_version_id or heads.get("B") or heads.get("A")
         finding_rows = db.execute(
-            "SELECT finding_id, finding_json FROM rule_findings WHERE project_id = ? ORDER BY created_at ASC, finding_id ASC",
-            (project_id,),
+            "SELECT finding_id,finding_json FROM rule_findings WHERE run_id=(SELECT run_id FROM analysis_runs WHERE project_id=? AND layout_version_id=? ORDER BY rowid DESC LIMIT 1) ORDER BY rowid",
+            (project_id, selected),
         ).fetchall()
         proposal_rows = db.execute(
             """
@@ -754,20 +1030,20 @@ def get_project_report(project_id: str):
             FROM proposals p
             JOIN rule_findings f ON f.finding_id = p.finding_id
             WHERE f.project_id = ?
-            ORDER BY p.created_at ASC, p.proposal_id ASC
+            ORDER BY p.rowid DESC LIMIT 20 OFFSET ?
             """,
-            (project_id,),
-        ).fetchall()
+            (project_id, offset),
+        ).fetchall()[::-1]
         revision_rows = db.execute(
             """
             SELECT diff_id, layout_a_version_id, layout_b_version_id,
                    diff_json, impact_trace_json, created_at
             FROM revision_diffs
             WHERE project_id = ?
-            ORDER BY created_at ASC, diff_id ASC
+            ORDER BY rowid DESC LIMIT 20 OFFSET ?
             """,
-            (project_id,),
-        ).fetchall()
+            (project_id, offset),
+        ).fetchall()[::-1]
         verification_rows = db.execute(
             """
             SELECT v.verification_id, v.proposal_id, v.verification_json, v.created_at
@@ -775,26 +1051,26 @@ def get_project_report(project_id: str):
             JOIN proposals p ON p.proposal_id = v.proposal_id
             JOIN rule_findings f ON f.finding_id = p.finding_id
             WHERE f.project_id = ?
-            ORDER BY v.created_at ASC, v.verification_id ASC
+            ORDER BY v.rowid DESC LIMIT 20 OFFSET ?
             """,
-            (project_id,),
-        ).fetchall()
+            (project_id, offset),
+        ).fetchall()[::-1]
         approval_rows = db.execute(
             """
-            SELECT a.approval_id, a.verification_id, a.decision, a.reviewer_note, a.decided_at
+            SELECT (SELECT adopted_id FROM candidates c WHERE c.verification_id=a.verification_id) adopted_id,a.approval_id, a.verification_id, a.decision, a.reviewer_note, a.decided_at
             FROM approvals a
             JOIN verifications v ON v.verification_id = a.verification_id
             JOIN proposals p ON p.proposal_id = v.proposal_id
             JOIN rule_findings f ON f.finding_id = p.finding_id
             WHERE f.project_id = ?
-            ORDER BY a.decided_at ASC, a.approval_id ASC
+            ORDER BY a.rowid DESC LIMIT 20 OFFSET ?
             """,
-            (project_id,),
-        ).fetchall()
+            (project_id, offset),
+        ).fetchall()[::-1]
         agnes_run_rows = db.execute(
-            "SELECT response_json, created_at FROM agnes_runs WHERE project_id = ? ORDER BY rowid ASC",
-            (project_id,),
-        ).fetchall()
+            "SELECT response_json, created_at, (unixepoch()-unixepoch(created_at)) age FROM agnes_runs WHERE project_id = ? ORDER BY rowid DESC LIMIT 20 OFFSET ?",
+            (project_id, offset),
+        ).fetchall()[::-1]
 
     latest_versions = {
         row["version_label"]: row["layout_version_id"] for row in version_rows
@@ -815,6 +1091,8 @@ def get_project_report(project_id: str):
         ),
         "layout_a_version_id": latest_versions.get("A"),
         "layout_b_version_id": latest_versions.get("B"),
+        "selected_version_id": selected,
+        "offset": offset,
         "findings": [json.loads(r["finding_json"]) for r in finding_rows],
         "revision_comparisons": [
             {
@@ -858,6 +1136,7 @@ def get_project_report(project_id: str):
                 "approval_id": r["approval_id"],
                 "verification_id": r["verification_id"],
                 "decision": r["decision"],
+                "adopted_id": r["adopted_id"],
                 "reviewer_note": r["reviewer_note"],
                 "decided_at": r["decided_at"],
             }
@@ -866,6 +1145,12 @@ def get_project_report(project_id: str):
         "agnes_runs": [
             {
                 **json.loads(r["response_json"]),
+                **(
+                    {"state": "EXPIRED"}
+                    if r["age"] > 60
+                    and json.loads(r["response_json"]).get("state") == "RUNNING"
+                    else {}
+                ),
                 "created_at": r["created_at"],
             }
             for r in agnes_run_rows

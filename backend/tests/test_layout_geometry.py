@@ -157,7 +157,7 @@ def test_zero_size_geometry_is_rejected(kind, coordinates):
             "elements": [
                 {
                     "id": "DEGENERATE",
-                    "type": "corridor" if kind == "linestring" else "room",
+                    "type": "wall" if kind == "linestring" else "room",
                     "geometry": {"kind": kind, "coordinates": coordinates},
                 }
             ],

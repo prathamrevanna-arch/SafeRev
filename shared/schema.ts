@@ -177,6 +177,7 @@ export type VerificationStatus =
   | "INDETERMINATE";
 
 export interface VerificationResult {
+  worsened_findings?: {key:string,before:number|null,after:number|null,unit:string}[];
   verification_id: string;
   status: VerificationStatus;
   target_finding_key: string;
@@ -257,6 +258,8 @@ export interface DemoScenarioDetail extends DemoScenario {
 }
 
 export interface AgnesRunResponse {
+  alternatives?: ProposalVerificationResponse[];
+  state?:string;
   run_id: string;
   profile_version_id: string;
   objective: string;
@@ -273,6 +276,7 @@ export interface AgnesRunResponse {
 export type ApprovalDecision = "APPROVED" | "REJECTED";
 
 export interface ApprovalRecord {
+  adopted_id?: string | null;
   approval_id: string;
   verification_id: string;
   decision: ApprovalDecision;

@@ -1,3 +1,5 @@
+> [Current workflow, setup and deployment notes](docs/verified-repairs.md). Earlier demo descriptions below are historical where they differ.
+
 # SafeRev
 
 Compare building plan revisions, inspect deterministic five-rule review checks, and review bounded AI suggestions in one workspace.

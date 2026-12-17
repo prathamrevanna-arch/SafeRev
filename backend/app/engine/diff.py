@@ -36,29 +36,51 @@ def _relative_size_change(a: BaseGeometry, b: BaseGeometry) -> float:
     return abs(measure_a - measure_b) / measure_a
 
 
-def _classify_pair(a: _Item, b: _Item, confidence: float, matched_by: str) -> DiffEntry:
+def _classify_pair(
+    a: _Item, b: _Item, confidence: float, matched_by: str, tolerance: float
+) -> DiffEntry:
     delta = _hausdorff(a.geometry, b.geometry)
     size_change = _relative_size_change(a.geometry, b.geometry)
-    properties_changed = a.element.properties.model_dump(mode="json") != b.element.properties.model_dump(mode="json")
+    properties_changed = a.element.properties.model_dump(
+        mode="json"
+    ) != b.element.properties.model_dump(mode="json")
     if (
         a.element.type == b.element.type
         and a.element.geometry.kind == b.element.geometry.kind
-        and delta <= UNCHANGED_TOLERANCE_M
+        and delta <= tolerance
         and not properties_changed
     ):
-        status, reason = "UNCHANGED", f"Matched by {matched_by}; geometry differs by at most {UNCHANGED_TOLERANCE_M:.2f} m."
-    elif properties_changed and delta <= UNCHANGED_TOLERANCE_M and a.element.type == b.element.type:
-        status, reason = "MODIFIED", f"Matched by {matched_by}; mapped properties changed."
+        status, reason = (
+            "UNCHANGED",
+            f"Matched by {matched_by}; geometry differs by at most {tolerance:.2f} m.",
+        )
+    elif properties_changed and delta <= tolerance and a.element.type == b.element.type:
+        status, reason = (
+            "MODIFIED",
+            f"Matched by {matched_by}; mapped properties changed.",
+        )
     elif (
         a.element.type == b.element.type
         and a.element.geometry.kind == b.element.geometry.kind
         and size_change < 0.05
     ):
-        status, reason = "RELOCATED", f"Matched by {matched_by}; position changed while area/length changed by less than 5%."
+        status, reason = (
+            "RELOCATED",
+            f"Matched by {matched_by}; position changed while area/length changed by less than 5%.",
+        )
     else:
-        status, reason = "MODIFIED", f"Matched by {matched_by}; geometry, type, or size changed materially."
-    return DiffEntry(status=status, before_element_id=a.element.id, after_element_id=b.element.id,
-                     element_type=b.element.type, confidence=confidence, reason=reason)
+        status, reason = (
+            "MODIFIED",
+            f"Matched by {matched_by}; geometry, type, or size changed materially.",
+        )
+    return DiffEntry(
+        status=status,
+        before_element_id=a.element.id,
+        after_element_id=b.element.id,
+        element_type=b.element.type,
+        confidence=confidence,
+        reason=reason,
+    )
 
 
 def _handle(item: _Item) -> str | None:
@@ -79,7 +101,11 @@ def _spatial_similarity(a: _Item, b: _Item) -> tuple[float, float]:
     return distance, score
 
 
-def compare_revisions(layout_a: LayoutDocument, layout_b: LayoutDocument) -> RevisionDiff:
+def compare_revisions(
+    layout_a: LayoutDocument,
+    layout_b: LayoutDocument,
+    tolerance: float = UNCHANGED_TOLERANCE_M,
+) -> RevisionDiff:
     """Compare immutable layouts by IDs, CAD handles, then cautious spatial fallback."""
     a, _ = validate_geometry(layout_a)
     b, _ = validate_geometry(layout_b)
@@ -93,8 +119,9 @@ def compare_revisions(layout_a: LayoutDocument, layout_b: LayoutDocument) -> Rev
     # Pass one: stable IDs take precedence, even when the type changed.
     for element_id in sorted(by_a.keys() & by_b.keys()):
         i, j = by_a[element_id], by_b[element_id]
-        entries.append(_classify_pair(before[i], after[j], 1.0, "stable ID"))
-        used_a.add(i); used_b.add(j)
+        entries.append(_classify_pair(before[i], after[j], 1.0, "stable ID", tolerance))
+        used_a.add(i)
+        used_b.add(j)
 
     # Then match CAD handles, but only when both handle and type agree.
     handle_index: dict[tuple[str, str], list[int]] = {}
@@ -109,16 +136,23 @@ def compare_revisions(layout_a: LayoutDocument, layout_b: LayoutDocument) -> Rev
         candidates = handle_index.get((item.element.type, handle), [])
         if len(candidates) == 1:
             j = candidates[0]
-            entries.append(_classify_pair(item, after[j], 1.0, "source handle and type"))
-            used_a.add(i); used_b.add(j)
+            entries.append(
+                _classify_pair(item, after[j], 1.0, "source handle and type", tolerance)
+            )
+            used_a.add(i)
+            used_b.add(j)
         elif len(candidates) > 1:
             candidate_ids = sorted(after[j].element.id for j in candidates)
-            entries.append(DiffEntry(
-                status="UNCERTAIN", before_element_id=item.element.id,
-                element_type=item.element.type, confidence=1.0,
-                reason="The same source handle and type appears more than once in Version B.",
-                candidate_ids=candidate_ids,
-            ))
+            entries.append(
+                DiffEntry(
+                    status="UNCERTAIN",
+                    before_element_id=item.element.id,
+                    element_type=item.element.type,
+                    confidence=1.0,
+                    reason="The same source handle and type appears more than once in Version B.",
+                    candidate_ids=candidate_ids,
+                )
+            )
             used_a.add(i)
             used_b.update(candidates)
 
@@ -140,29 +174,64 @@ def compare_revisions(layout_a: LayoutDocument, layout_b: LayoutDocument) -> Rev
         tied = [c for c in candidates if abs(c[0] - best_score) <= 1e-9]
         if best_score >= ACCEPT_SCORE and len(tied) == 1:
             _, _, j = tied[0]
-            entries.append(_classify_pair(item, after[j], best_score, "spatial similarity"))
-            used_a.add(i); used_b.add(j)
+            entries.append(
+                _classify_pair(
+                    item, after[j], best_score, "spatial similarity", tolerance
+                )
+            )
+            used_a.add(i)
+            used_b.add(j)
         else:
             possible = [c for c in candidates if c[0] >= UNCERTAIN_SCORE]
             ids = sorted({c[1] for c in possible})
-            entries.append(DiffEntry(status="UNCERTAIN", before_element_id=item.element.id,
-                                     after_element_id=None, element_type=item.element.type,
-                                     confidence=best_score,
-                                     reason="Spatial candidates are too similar to distinguish safely." if len(tied) > 1 else "Spatial similarity is below the automatic-match threshold.",
-                                     candidate_ids=ids))
+            entries.append(
+                DiffEntry(
+                    status="UNCERTAIN",
+                    before_element_id=item.element.id,
+                    after_element_id=None,
+                    element_type=item.element.type,
+                    confidence=best_score,
+                    reason="Spatial candidates are too similar to distinguish safely."
+                    if len(tied) > 1
+                    else "Spatial similarity is below the automatic-match threshold.",
+                    candidate_ids=ids,
+                )
+            )
             used_a.add(i)
             used_b.update(c[2] for c in possible)
 
     for i, item in enumerate(before):
         if i not in used_a:
-            entries.append(DiffEntry(status="REMOVED", before_element_id=item.element.id,
-                                     element_type=item.element.type, confidence=1.0,
-                                     reason="No matching element was found in Version B."))
+            entries.append(
+                DiffEntry(
+                    status="REMOVED",
+                    before_element_id=item.element.id,
+                    element_type=item.element.type,
+                    confidence=1.0,
+                    reason="No matching element was found in Version B.",
+                )
+            )
     for j, item in enumerate(after):
         if j not in used_b:
-            entries.append(DiffEntry(status="ADDED", after_element_id=item.element.id,
-                                     element_type=item.element.type, confidence=1.0,
-                                     reason="No matching element was found in Version A."))
-    entries.sort(key=lambda e: (e.status, e.before_element_id or "", e.after_element_id or "", e.candidate_ids))
-    return RevisionDiff(layout_a_version_id=a.layout_version_id,
-                        layout_b_version_id=b.layout_version_id, changes=entries)
+            entries.append(
+                DiffEntry(
+                    status="ADDED",
+                    after_element_id=item.element.id,
+                    element_type=item.element.type,
+                    confidence=1.0,
+                    reason="No matching element was found in Version A.",
+                )
+            )
+    entries.sort(
+        key=lambda e: (
+            e.status,
+            e.before_element_id or "",
+            e.after_element_id or "",
+            e.candidate_ids,
+        )
+    )
+    return RevisionDiff(
+        layout_a_version_id=a.layout_version_id,
+        layout_b_version_id=b.layout_version_id,
+        changes=entries,
+    )

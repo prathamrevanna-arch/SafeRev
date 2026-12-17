@@ -47,7 +47,7 @@ _SCENARIO_SPECS: tuple[_ScenarioSpec, ...] = (
         layout_b_file="fixtures/layouts/c03_vB.json",
         limitations=(
             "Synthetic floor plan only; uses illustrative unverified demo thresholds. "
-            "Rules R05, R06, R08, R09, R10 and DXF import are deferred and not evaluated."
+            "Rules R05, R06, R08, R09, R10 are deferred. Review DXF mappings before analysis."
         ),
     ),
     _ScenarioSpec(
@@ -67,7 +67,7 @@ _SCENARIO_SPECS: tuple[_ScenarioSpec, ...] = (
         layout_b_file="fixtures/layouts/c03_vB.json",
         limitations=(
             "Synthetic A/B revision pair only; uses illustrative unverified demo thresholds. "
-            "Rules R05, R06, R08, R09, R10 and DXF import are deferred and not evaluated."
+            "Rules R05, R06, R08, R09, R10 are deferred. Review DXF mappings before analysis."
         ),
     ),
     _ScenarioSpec(

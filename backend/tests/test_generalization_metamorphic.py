@@ -226,9 +226,8 @@ def test_exit_reachability_metamorphic_door_connections_and_corridor_split() -> 
     assert _eval_by_id(connected_res)["R03"].findings[0].finding_key == "EXIT_REACHABILITY:SUITE-WEST"
 
     # Disconnecting the declared connects mapping makes room unreachable (never inferred from overlap alone)
-    unmapped = _independent_layout(door_connects=["SUITE-WEST", "OTHER-LOBBY"])
-    unmapped_res = assess_layout(unmapped, SAFEREV_DEMO_ILLUSTRATIVE_V1)
-    assert _eval_by_id(unmapped_res)["R03"].status == "FAIL"
+    with pytest.raises(ValueError,match="invalid door references"):
+        _independent_layout(door_connects=["SUITE-WEST", "OTHER-LOBBY"])
 
     # Omitting door properties.connects also refuses to guess connectivity from geometry overlap
     no_connects_dict = _independent_layout().model_dump(mode="json")
@@ -236,7 +235,7 @@ def test_exit_reachability_metamorphic_door_connections_and_corridor_split() -> 
     no_connects_res = assess_layout(
         LayoutDocument.model_validate(no_connects_dict), SAFEREV_DEMO_ILLUSTRATIVE_V1
     )
-    assert _eval_by_id(no_connects_res)["R03"].status == "FAIL"
+    assert _eval_by_id(no_connects_res)["R03"].status == "INDETERMINATE"
 
     # Moving the door geometry past snap tolerance disconnects the room
     detached_door = _independent_layout(door_coords=[[2.2, 3.6], [3.1, 3.6]])

@@ -59,6 +59,7 @@ class VerificationResult(BaseModel):
     target_subject_id: str = Field(default="UNKNOWN", min_length=1)
     before_fail_keys: list[str] = Field(default_factory=list)
     after_fail_keys: list[str] = Field(default_factory=list)
+    worsened_findings: list[dict] = Field(default_factory=list)
     new_fail_keys: list[str] = Field(default_factory=list)
     before_indeterminate_keys: list[str] = Field(default_factory=list)
     after_indeterminate_keys: list[str] = Field(default_factory=list)

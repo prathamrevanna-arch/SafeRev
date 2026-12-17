@@ -107,7 +107,7 @@ def test_agnes_client_success_and_free_quota_logging(caplog):
 
     caplog.set_level(logging.INFO)
     client = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     result = client.propose_fix(_sample_context())
@@ -131,7 +131,7 @@ def test_agnes_client_rejects_malformed_or_truncated_without_hidden_repair():
         return _ok_response("{not valid json")
 
     client = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(handler_bad)),
     )
     with pytest.raises(AgnesResponseError, match="Invalid ProposalAction JSON"):
@@ -146,7 +146,7 @@ def test_agnes_client_rejects_malformed_or_truncated_without_hidden_repair():
         return _ok_response('{"action": "move_ele', finish_reason="length")
 
     trunc_client = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(handler_trunc)),
     )
     with pytest.raises(AgnesResponseError, match="truncated"):
@@ -176,7 +176,7 @@ def test_agnes_client_transient_429_5xx_timeout_caps_at_two_retries():
         )
 
     client = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(handler)),
         sleep_fn=sleeps.append,
         jitter_fn=lambda _a, _b: 0.1,
@@ -196,7 +196,7 @@ def test_agnes_client_transient_429_5xx_timeout_caps_at_two_retries():
         return httpx.Response(502, text="bad gateway")
 
     exhausted = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(always_502)),
         sleep_fn=lambda _s: None,
     )
@@ -253,7 +253,7 @@ def test_agnes_client_rejects_zero_displacement_without_synthesized_fallback():
         )
 
     client = AgnesClient(
-        api_key="secret-key-xyz",
+        api_key="secret-key-xyz",confirmed_free_quota=True,
         http_client=httpx.Client(transport=httpx.MockTransport(handler_zero)),
     )
     with pytest.raises(AgnesResponseError, match="cannot be zero"):

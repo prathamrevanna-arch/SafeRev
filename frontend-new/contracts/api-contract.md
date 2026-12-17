@@ -1,3 +1,5 @@
+> [Current workflow, setup and deployment notes](../../docs/verified-repairs.md). Earlier demo descriptions below are historical where they differ.
+
 # SafeRev frontend API contract snapshot
 
 Base path: `/api/v1`. `GET /health` is outside the versioned prefix.
