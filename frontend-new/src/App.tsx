@@ -25,7 +25,7 @@ import {
 } from "./api";
 import { lazy, Suspense } from "react";
 const PlanViewer = lazy(() => import("./PlanViewer"));
-import StudyPanel from "./StudyPanel";
+import StudyPanel, { ExampleLink } from "./StudyPanel";
 import { PlanDetails, defaults } from "./PlanDetails";
 import SprinklerCanvas from "./SprinklerCanvas";
 
@@ -1581,7 +1581,7 @@ export default function App() {
                   Choose or create a project <span>↗</span>
                 </button>
                 <small>
-                  Next: add a plan, choose a review, and inspect the results.
+                  Next, add a plan or <ExampleLink />
                 </small>
               </div>
               <div className="start-mark" aria-hidden="true">
@@ -1673,6 +1673,7 @@ export default function App() {
                   >
                     Create a new project <span>+</span>
                   </button>
+                  <ExampleLink />
                   <label className="project-search">
                     <span>Find a saved project</span>
                     <input
@@ -2523,6 +2524,7 @@ export default function App() {
                 <div className="page-heading">
                   <p className="eyebrow">SAFEREV / ADD PLANS</p>
                   <h1>Bring in a plan.</h1>
+                  <ExampleLink />
                   <p>
                     Add a SafeRev JSON plan or inspect a CAD DXF drawing. Select
                     the review type first.

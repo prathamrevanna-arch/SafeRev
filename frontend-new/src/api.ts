@@ -202,11 +202,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  study: (plan: LayoutDocument) =>
-    request<import("./StudyPanel").MapData>("/study", {
-      method: "POST",
-      body: JSON.stringify(plan),
-    }),
+  study: (
+    plan: LayoutDocument,
+    start?: [number, number] | null,
+    signal?: AbortSignal,
+  ) =>
+    request<import("./StudyPanel").MapData>(
+      "/study" + (start ? "?x=" + start[0] + "&y=" + start[1] : ""),
+      { signal, method: "POST", body: JSON.stringify(plan) },
+    ),
   ranking: (project: string, run: string) =>
     request<AgnesRunResponse>(
       "/projects/" +

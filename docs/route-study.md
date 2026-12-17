@@ -1,6 +1,10 @@
 # SafeRev 3D revision studies
 
-Create an A/B sample and expand **3D study** beneath the review. Run it without entering equipment. The cabinet in B cuts off room 1. Pink marks formerly accessible coordinates. Purple marks unreachable points without a passing match in A. The yellow line is the longest reachable sampled shortest path, so it cannot describe isolated areas. Look at both counts, especially when the available area changes.
+Open [the interactive example](https://saferev-route-study.onrender.com/?demo=routes). It starts on the same clear floor tile in Room 1 in both plans. Follow the yellow arrows in A to the exit. B shows no route because a cabinet blocks the corridor. Move the cabinet back to recheck. Reset the example, select **Extinguisher reach** and try the suggested unit. In **Ceiling gaps**, restore the missing corner head to see the coverage change.
+
+For your own plans, expand **3D study** beneath the review. Results update automatically. The default start is the farthest reachable point from the nearest destination in each plan. Clicking a colored floor tile in B compares that selected location on both plans. The point snaps to a nearby sample inside the same clear area. An invalid or blocked point never silently switches to a different origin. The selected start is a viewer setting and does not change the full-plan checks saved with a revision.
+
+Pink marks newly lost coverage at shared coordinates. Purple on a walking map means unreachable with no prior passing match. Ceiling tiles show the projected overhead coverage estimate. Equipment tabs explain how to add inventory if the plan lacks it. Choosing zero tests an empty inventory explicitly.
 
 ## What is measured
 

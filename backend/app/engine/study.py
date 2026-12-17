@@ -80,15 +80,25 @@ def walking(nav, step):
     return graph, groups, exits, anchor
 
 
-def distances(graph, starts, targets, limit):
+def distances(graph, starts, targets, limit, origin=None):
     lengths = nx.multi_source_dijkstra_path_length(graph, starts) if starts else {}
     unreachable = [p for p in targets if p not in lengths]
     far = max((p for p in targets if p in lengths), key=lengths.get, default=None)
+    # The graph is undirected. Search from all destinations and present the
+    # shortest walk in the direction a person would actually take.
+    chosen = far if origin is None else origin
     route = []
-    if far:
-        _, path = nx.multi_source_dijkstra(graph, starts, target=far)
-        route = [n[1] for n in path]
+    destination = None
+    if chosen in lengths:
+        _, path = nx.multi_source_dijkstra(graph, starts, target=chosen)
+        route = [n[1] for n in reversed(path)]
+        key = path[0][0]
+        destination = key if isinstance(key, str) else f"EXT {key[1] + 1}"
     return {
+        "origin": chosen[1] if chosen else None,
+        "space": chosen[0][0] if chosen else None,
+        "destination": destination,
+        "distance": lengths.get(chosen),
         "cells": [[*p[1], lengths.get(p)] for p in targets],
         "limit": limit,
         "route": route,
@@ -147,7 +157,7 @@ def dead_ends(layout, nav):
     return max(runs, key=lambda p: LineString(p).length, default=[])
 
 
-def analyze(layout, s, propose=False):
+def analyze(layout, s, propose=False, start=None):
     if len(layout.elements) > 500:
         raise ValueError("Use at most 500 elements per study.")
     nav = Navigation(layout)
@@ -156,9 +166,22 @@ def analyze(layout, s, propose=False):
     targets = [n for group in groups.values() for n in group]
     if not targets:
         raise ValueError("No sampleable walking area at 0.90 m clearance.")
+    chosen = None
+    if start is not None:
+        point = Point(start)
+        region = next((k for k, g in nav.regions.items() if g.covers(point)), None)
+        if region is not None:
+            # Snap to a visible grid sample in the same clearance component.
+            nearest = min(groups[region], key=lambda n: math.dist(n[1], start))
+            segment = LineString([start, nearest[1]])
+            if math.dist(nearest[1], start) <= step and (
+                nearest[1] == start or nav.regions[region].covers(segment)
+            ):
+                chosen = nearest
     result = {
+        "invalid_start": start is not None and chosen is None,
         "step": step,
-        "travel": distances(graph, exits, targets, s.travel),
+        "travel": distances(graph, exits, targets, s.travel, chosen),
         "dead": dead_ends(layout, nav),
         "missing_spaces": [k for k, v in nav.by_space.items() if not v],
         "hints": [],
@@ -204,7 +227,7 @@ def analyze(layout, s, propose=False):
             starts.append(src)
         area = unary_union(list(nav.spaces.values())).area
         minimum = max(1 if area < 100 else 2, math.ceil(area / cap)) if cap else None
-        coverage = distances(graph, starts, targets, limit)
+        coverage = distances(graph, starts, targets, limit, chosen)
         result["ext"] = {
             **coverage,
             "points": ext,
@@ -249,6 +272,12 @@ def analyze(layout, s, propose=False):
         result["sprinkler"] = sprinklers(
             layout, nav, s, step, result["hints"] if propose else None
         )
+    if result["invalid_start"]:
+        for k in ("travel", "ext"):
+            if k in result:
+                result[k].update(
+                    route=[], origin=None, space=None, distance=None, destination=None
+                )
     return result
 
 

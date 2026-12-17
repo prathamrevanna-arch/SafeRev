@@ -39,7 +39,7 @@ def test_moving_cabinet_disconnects_station_and_exit():
     s = Study(extinguishers=[(12, 2)], preset="high")
     a, b = (analyze(plan(v), s) for v in "AB")
     assert a["ext"]["limit"] == 15 and a["ext"]["rating"] == 4
-    assert a["ext"]["route"][0] == (12, 2)
+    assert a["ext"]["route"][-1] == (12, 2)
     assert a["travel"]["missing"] == a["ext"]["missing"] == 0
     assert b["travel"]["missing"] == b["ext"]["missing"] > 0
     assert Navigation(plan("B")).status("ROOM-01") == "FAIL"
@@ -83,3 +83,30 @@ def test_spacing_and_perimeter_limits():
     issues = analyze(plan(), s)["sprinkler"]["conflicts"]
     assert any("groups" in c for c in issues)
     assert any("perimeter" in c for c in issues)
+
+
+def test_same_start_is_not_silently_moved_when_blocked():
+    s = Study(extinguishers=[(12, 2)])
+    for k in ("travel", "ext"):
+        a, b = [analyze(plan(v), s, start=(0.5, 3.5))[k] for v in "AB"]
+        assert a["origin"] == b["origin"] == (0.5, 3.5)
+        assert a["space"] == b["space"] == "ROOM-01"
+        assert a["route"][0] == a["origin"]
+        assert a["destination"] == ("EXIT-01" if k == "travel" else "EXT 1")
+        assert a["distance"] > 0 and b["distance"] is None and not b["route"]
+        assert b["maximum"] > 0
+
+
+def test_start_cannot_land_on_furniture_or_outside():
+    for pt in [(1.4, 1.4), (-1, 4)]:
+        m = analyze(plan(), Study(), start=pt)
+        assert m["invalid_start"] and not m["travel"]["route"]
+    m = analyze(plan(), Study(), start=(11.04, 2.03))
+    assert m["travel"]["origin"] == (11, 2)
+    assert m["travel"]["distance"] < m["travel"]["maximum"]
+
+
+def test_no_equipment_has_no_invented_route():
+    m = analyze(plan(), Study(extinguishers=[]), start=(11, 2))
+    assert m["ext"]["destination"] is None
+    assert m["ext"]["missing"] == len(m["ext"]["cells"])

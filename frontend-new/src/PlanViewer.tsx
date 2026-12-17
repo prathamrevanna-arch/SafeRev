@@ -5,6 +5,7 @@ import type { LayoutDocument, RuleFinding } from "../contracts/schema";
 import "./viewer.css";
 import type { Overlay } from "./StudyPanel";
 type Props = {
+  studyMode?: boolean;
   overlayData?: Overlay;
   previousData?: Overlay;
   onPlace?: (p: [number, number]) => void;
@@ -172,7 +173,7 @@ function Frame({
   return (
     <div
       ref={ref}
-      className="sr-frame"
+      className={"sr-frame" + (onPlace ? " can-place" : "")}
       aria-label={title}
       onPointerDown={(ev) => {
         ev.currentTarget.setPointerCapture(ev.pointerId);
@@ -239,6 +240,7 @@ export default function PlanViewer({
   candidate,
   overlayData,
   previousData,
+  studyMode,
   onPlace,
 }: Props) {
   const [view, set] = useState(initial),
@@ -354,9 +356,13 @@ export default function PlanViewer({
         }
       />
       <div className="sr-key">
-        <span style={{ color: "#ff7875" }}>● Failure</span>
-        <span style={{ color: "#ffbd65" }}>◆ Incomplete</span>
-        <span style={{ color: "#73dcca" }}>Exit route</span>
+        {!studyMode && (
+          <>
+            <span style={{ color: "#ff7875" }}>● Failure</span>
+            <span style={{ color: "#ffbd65" }}>◆ Incomplete</span>
+            <span style={{ color: "#73dcca" }}>Exit route</span>
+          </>
+        )}
         {overlay && earlier && <span>Blue · earlier</span>}
         <span>Drag to orbit · Shift + drag to pan</span>
       </div>

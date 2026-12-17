@@ -2,8 +2,12 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App, { ReviewBoundary } from "./App";
 import "./styles.css";
+import StudyDemo from "./StudyDemo";
 
-class AppErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+class AppErrorBoundary extends React.Component<
+  React.PropsWithChildren,
+  { failed: boolean }
+> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -19,4 +23,14 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, { failed
   }
 }
 
-createRoot(document.getElementById("root")!).render(<React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <AppErrorBoundary>
+      {new URLSearchParams(location.search).get("demo") === "routes" ? (
+        <StudyDemo />
+      ) : (
+        <App />
+      )}
+    </AppErrorBoundary>
+  </React.StrictMode>,
+);

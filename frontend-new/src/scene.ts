@@ -288,7 +288,11 @@ export function build(
       });
       segments([...arc, p], (u, v) => bar(u, v, 0.115, 0.035, "#30bdef"));
     }
-    if (t === "exit" && g.kind !== "polygon")
+    if (
+      t === "exit" &&
+      g.kind !== "polygon" &&
+      study?.heat.destination !== e.id
+    )
       labels.push({
         p: vec(g.kind === "point" ? g.coordinates : g.coordinates[0], 0.75),
         text: "EXIT",
@@ -361,27 +365,44 @@ export function build(
       );
     });
     scene.add(tiles);
-    if (heat.route)
-      segments(heat.route, (p, q) => bar(p, q, 0.18, 0.072, "#ffeb82"));
-    if (study.dead)
-      segments(study.dead, (p, q) => bar(p, q, 0.1, 0.04, "#1497fb"));
-    for (const p of study.hints) {
+    const line = heat.route ?? [];
+    let since = 0;
+    segments(line, (p, q) => {
+      const length = dist(p, q);
+      if (length < 1e-6) return;
+      bar(p, q, 0.16, 0.075, "#ffe478");
+      since += length;
+      if (since < 0.8) return;
+      since = 0;
+      const arrow = mesh(new T.ConeGeometry(0.127, 0.31, 8), "#ffe478");
+      arrow.position.copy(vec(p, 0.19).lerp(vec(q, 0.19), 0.5));
+      arrow.quaternion.setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        vec(q).sub(vec(p)).normalize(),
+      );
+    });
+    for (const [i, p] of study.hints.entries()) {
       mesh(new T.TorusGeometry(0.23, 0.045, 8, 20), "#ffbb00").position.copy(
         vec(p, layer === "sprinkler" ? view.height : 1),
       );
       labels.push({
         p: vec(p, layer === "sprinkler" ? view.height : 1),
-        text: "+",
+        text: "+" + (i + 1),
         tone: "object",
       });
     }
   }
   for (const [i, p] of (plan.study?.extinguishers ?? []).entries()) {
     model(4, vec(p, 0.59), 1, 1, 1, 0);
-    if (view.labels)
+    if (
+      view.labels &&
+      (!study || study.layer === "ext") &&
+      study?.heat.destination !== "EXT " + (i + 1)
+    )
       labels.push({ p: vec(p, 1.46), text: "EXT " + (i + 1), tone: "object" });
   }
   for (const [i, p] of (plan.study?.heads ?? []).entries()) {
+    if (study && study.layer !== "sprinkler") continue;
     model(5, vec(p, view.height), 1, 1, 1, 0);
     mesh(
       new T.CylinderGeometry(0.016, 0.016, view.height - 0.1),
@@ -394,6 +415,33 @@ export function build(
         text: "H " + (i + 1),
         tone: "object",
       });
+  }
+  if (study?.heat.origin) {
+    const { origin, route, destination } = study.heat;
+    const col = destination ? "#ffe478" : "#ff4066";
+    const pin = mesh(new T.TorusGeometry(0.17, 0.05, 8, 24), col);
+    pin.rotation.x = Math.PI / 2;
+    pin.position.copy(vec(origin, 0.15));
+    mesh(new T.CylinderGeometry(0.04, 0.04, 0.54), col).position.copy(
+      vec(origin, 0.4),
+    );
+    mesh(new T.SphereGeometry(0.095), col).position.copy(vec(origin, 0.68));
+    if (route?.length && destination) {
+      const end = route[route.length - 1];
+      const ring = mesh(new T.TorusGeometry(0.21, 0.047, 8, 24), "#a4fff0");
+      ring.rotation.x = Math.PI / 2;
+      ring.position.copy(vec(end, 0.15));
+      labels.push({
+        p: vec(end, study.layer === "ext" ? 1.48 : 0.95),
+        text: "End · " + destination,
+        tone: "exit",
+      });
+    }
+    labels.push({
+      p: vec(origin, 0.97),
+      text: destination ? "Start" : "Start · No route",
+      tone: destination ? "start" : "fault",
+    });
   }
   return {
     scene,
