@@ -32,7 +32,10 @@ def part(name, pos, size, color, round=False, angle=0):
         m.diffuse_color = tuple(
             (int(color[i : i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)
         ) + (1,)
-        m.roughness = 0.36
+        m.use_nodes = True
+        shader = m.node_tree.nodes.get("Principled BSDF")
+        shader.inputs["Base Color"].default_value = m.diffuse_color
+        shader.inputs["Roughness"].default_value = 0.36
         mats[color] = m
     ob.data.materials.append(mats[color])
 
