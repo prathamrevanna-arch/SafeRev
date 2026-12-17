@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from shapely.geometry.base import BaseGeometry
@@ -200,6 +201,59 @@ def compare_revisions(
             used_a.add(i)
             used_b.update(c[2] for c in possible)
 
+    uncertain_b = set()
+    # Distant geometry alone cannot prove identity. Preserve ambiguity for review.
+    for i, item in enumerate(before):
+        if i in used_a or item.geometry.area <= 0:
+            continue
+        footprint = item.geometry.minimum_rotated_rectangle
+        candidates = []
+        for j, other in enumerate(after):
+            if (
+                j in used_b
+                or item.element.type != other.element.type
+                or other.geometry.area <= 0
+            ):
+                continue
+            if (
+                item.geometry.centroid.distance(other.geometry.centroid)
+                <= SPATIAL_RADIUS_M
+            ):
+                continue
+            if _relative_size_change(item.geometry, other.geometry) > 0.05:
+                continue
+
+            def aspect(rect):
+                x = list(rect.exterior.coords)
+                lengths = [
+                    ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+                    for a, b in itertools.pairwise(x)
+                ]
+                return max(lengths) / max(min(lengths), 1e-9)
+
+            if (
+                abs(
+                    aspect(other.geometry.minimum_rotated_rectangle) / aspect(footprint)
+                    - 1
+                )
+                <= 0.05
+            ):
+                candidates.append(other.element.id)
+                uncertain_b.add(j)
+        if candidates:
+            entries.append(
+                DiffEntry(
+                    status="UNCERTAIN",
+                    before_element_id=item.element.id,
+                    element_type=item.element.type,
+                    confidence=0.4,
+                    reason="Possible long move. Confirm identity against "
+                    + ", ".join(candidates),
+                    candidate_ids=candidates,
+                )
+            )
+            used_a.add(i)
+    used_b.update(uncertain_b)
     for i, item in enumerate(before):
         if i not in used_a:
             entries.append(

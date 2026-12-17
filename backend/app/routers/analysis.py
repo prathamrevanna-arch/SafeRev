@@ -242,8 +242,12 @@ def _execute_and_persist_assessment(
         "run_id": run_id,
         "status": status,
         **persisted_assessment.model_dump(mode="json"),
-        "enabled_rule_ids": list(profile.enabled_rule_ids),
-        "deferred_rule_ids": list(DEFERRED_DEMO_RULES),
+        "enabled_rule_ids": [e.rule_id for e in persisted_assessment.rule_evaluations],
+        "deferred_rule_ids": [
+            rid
+            for rid in DEFERRED_DEMO_RULES
+            if rid not in {e.rule_id for e in persisted_assessment.rule_evaluations}
+        ],
     }
 
 

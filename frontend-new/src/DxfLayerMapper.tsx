@@ -34,6 +34,19 @@ export function DxfLayerMapper({
   const requiredLayers = inspection.layers.filter(
     (layer) => layer.requires_mapping,
   );
+  const guesses = requiredLayers
+    .map((layer) => {
+      const tokens = layer.name.toLowerCase().split(/[^a-z]+/);
+      const hits = elementTypes.filter(
+        (t) =>
+          tokens.includes(t) ||
+          tokens.includes(t + "s") ||
+          (t === "door" && tokens.includes("dr")) ||
+          (t === "room" && tokens.includes("rm")),
+      );
+      return { name: layer.name, type: hits.length === 1 ? hits[0] : null };
+    })
+    .filter((g) => g.type && !mapping[g.name]);
   const hasMissingMapping = requiredLayers.some(
     (layer) => !mapping[layer.name],
   );
@@ -84,6 +97,17 @@ export function DxfLayerMapper({
           ? "Leave blank to use the drawing's detected unit scale. Enter a value only to override it."
           : "Enter the real scale for this drawing, such as 0.001 for millimeters."}
       </p>
+      {guesses.length > 0 && (
+        <div className="sr-options">
+          <button
+            disabled={disabled}
+            onClick={() => guesses.forEach((g) => onMapping(g.name, g.type!))}
+          >
+            Suggest layer types ({guesses.length})
+          </button>
+          Check each suggestion before importing.
+        </div>
+      )}
       {requiredLayers.length > 0 ? (
         <div className="layer-map-list">
           <p>

@@ -3,7 +3,11 @@ import * as T from "three";
 import { assets, build, initial, type View } from "./scene";
 import type { LayoutDocument, RuleFinding } from "../contracts/schema";
 import "./viewer.css";
+import type { Overlay } from "./StudyPanel";
 type Props = {
+  overlayData?: Overlay;
+  previousData?: Overlay;
+  onPlace?: (p: [number, number]) => void;
   layout: LayoutDocument;
   findings: RuleFinding[];
   focus?: string;
@@ -15,6 +19,8 @@ function Frame({
   layout,
   findings,
   focus = "",
+  overlayData,
+  onPlace,
   view,
   bounds,
   ghost,
@@ -53,10 +59,19 @@ function Frame({
       );
     }
   }, []);
+  const camera = useRef<T.OrthographicCamera | null>(null);
   const scene = useRef<ReturnType<typeof build> | null>(null);
   useEffect(() => {
     if (!models) return;
-    const model = build(layout, findings, focus, view, models, ghost);
+    const model = build(
+      layout,
+      findings,
+      focus,
+      view,
+      models,
+      ghost,
+      overlayData,
+    );
     scene.current = model;
     return () => {
       model.dispose();
@@ -72,6 +87,7 @@ function Frame({
     view.height,
     view.thickness,
     ghost,
+    overlayData,
   ]);
   useEffect(() => {
     const el = ref.current!,
@@ -114,6 +130,7 @@ function Frame({
       cam.top = (0.5 + view.y) * h * k;
       cam.bottom = (-0.5 + view.y) * h * k;
       cam.updateProjectionMatrix();
+      camera.current = cam;
       r.setSize(w, h, false);
       r.render(model.scene, cam);
       el.querySelectorAll(".sr-label").forEach((x) => x.remove());
@@ -161,7 +178,31 @@ function Frame({
         ev.currentTarget.setPointerCapture(ev.pointerId);
         drag.current = { x: ev.clientX, y: ev.clientY, v: view };
       }}
-      onPointerUp={() => (drag.current = null)}
+      onPointerUp={(ev) => {
+        const start = drag.current;
+        drag.current = null;
+        if (
+          !start ||
+          !camera.current ||
+          !onPlace ||
+          Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5
+        )
+          return;
+        const rect = ev.currentTarget.getBoundingClientRect(),
+          ray = new T.Raycaster();
+        ray.setFromCamera(
+          new T.Vector2(
+            (2 * (ev.clientX - rect.left)) / rect.width - 1,
+            1 - (2 * (ev.clientY - rect.top)) / rect.height,
+          ),
+          camera.current,
+        );
+        const p = ray.ray.intersectPlane(
+          new T.Plane(new T.Vector3(0, 1, 0), 0),
+          new T.Vector3(),
+        );
+        if (p) onPlace([+p.x.toFixed(2), -Number(p.z.toFixed(2))]);
+      }}
       onPointerCancel={() => (drag.current = null)}
       onPointerMove={(ev) => {
         const start = drag.current;
@@ -196,6 +237,9 @@ export default function PlanViewer({
   baseline,
   focus,
   candidate,
+  overlayData,
+  previousData,
+  onPlace,
 }: Props) {
   const [view, set] = useState(initial),
     [overlay, toggle] = useState(false);
@@ -288,6 +332,7 @@ export default function PlanViewer({
       {earlier && !overlay && (
         <Frame
           {...common}
+          overlayData={previousData}
           layout={earlier}
           findings={baseline ?? []}
           title={candidate ? "Current" : "A · Earlier"}
@@ -295,6 +340,8 @@ export default function PlanViewer({
       )}
       <Frame
         {...common}
+        overlayData={overlayData}
+        onPlace={onPlace}
         layout={layout}
         findings={findings}
         ghost={overlay ? earlier : undefined}

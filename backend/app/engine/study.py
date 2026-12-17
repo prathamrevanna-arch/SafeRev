@@ -1,0 +1,339 @@
+"""Bounded supplementary design studies. Coverage is sampled, not certification."""
+
+import math
+from itertools import combinations, pairwise
+
+import networkx as nx
+import numpy as np
+import shapely as sh
+from shapely.geometry import LineString, Point
+from shapely.ops import nearest_points, unary_union
+
+from backend.app.engine.applier import door_sweep
+from backend.app.engine.geometry import physical_shape
+from backend.app.engine.navigation import Navigation
+
+
+def samples(region, step):
+    if region.is_empty:
+        return []
+    a, b, c, d = region.bounds
+    if (1 + (c - a) / step) * (1 + (d - b) / step) > 50000:
+        raise ValueError("Split this study into smaller zones.")
+    xs, ys = np.meshgrid(
+        np.arange(math.ceil(a / step), math.floor(c / step) + 1),
+        np.arange(math.ceil(b / step), math.floor(d / step) + 1),
+    )
+    inside = sh.intersects_xy(region, xs * step, ys * step)
+    return [
+        (float(x * step), float(y * step))
+        for x, y in zip(xs[inside], ys[inside], strict=True)
+    ] or [region.representative_point().coords[0]]
+
+
+def walking(nav, step):
+    graph = nx.Graph()
+    groups = {}
+    for key, region in nav.regions.items():
+        pts = samples(region, step)
+        if len(graph) + len(pts) > 12000:
+            raise ValueError("More than 12,000 samples. Use a smaller study area.")
+        nodes = {pt: (key, pt) for pt in pts}
+        groups[key] = list(nodes.values())
+        graph.add_nodes_from(nodes.values())
+        pairs = [
+            (pt, (pt[0] + dx, pt[1] + dy))
+            for pt in pts
+            for dx, dy in [(step, 0), (0, step), (step, step), (step, -step)]
+            if (pt[0] + dx, pt[1] + dy) in nodes
+        ]
+        if pairs:
+            good = sh.covers(region, sh.linestrings(pairs))
+            graph.add_weighted_edges_from(
+                (nodes[p], nodes[q], math.dist(p, q))
+                for (p, q), ok in zip(pairs, good, strict=True)
+                if ok
+            )
+
+    def anchor(k, pt):
+        pos = pt.coords[0]
+        node = (k, pos)
+        graph.add_node(node)
+        if k in groups:
+            for n in sorted(groups[k], key=lambda n: math.dist(pos, n[1]))[:8]:
+                if n != node and nav.regions[k].buffer(1e-8).covers(
+                    LineString([pos, n[1]])
+                ):
+                    graph.add_edge(node, n, weight=math.dist(pos, n[1]))
+        return node
+
+    exits = []
+    for u, p, door, q, v in nav.links:
+        l, r = anchor(u, p), anchor(v, q)
+        mid = (("portal", len(graph)), door.coords[0])
+        graph.add_edge(l, mid, weight=p.distance(door))
+        graph.add_edge(mid, r, weight=q.distance(door))
+        if u in nav.exits:
+            exits.append(l)
+        if v in nav.exits:
+            exits.append(r)
+    return graph, groups, exits, anchor
+
+
+def distances(graph, starts, targets, limit):
+    lengths = nx.multi_source_dijkstra_path_length(graph, starts) if starts else {}
+    unreachable = [p for p in targets if p not in lengths]
+    far = max((p for p in targets if p in lengths), key=lengths.get, default=None)
+    route = []
+    if far:
+        _, path = nx.multi_source_dijkstra(graph, starts, target=far)
+        route = [n[1] for n in path]
+    return {
+        "cells": [[*p[1], lengths.get(p)] for p in targets],
+        "limit": limit,
+        "route": route,
+        "maximum": lengths[far] if far else None,
+        "missing": len(unreachable),
+        "outside": sum(lengths.get(p, math.inf) > limit for p in targets),
+    }
+
+
+def dead_ends(layout, nav):
+    # Use only declared corridor axes. Join intersections, split at mapped exits.
+    axes = {
+        e.id: LineString(e.properties.spine)
+        for e in layout.elements
+        if e.type == "corridor" and e.properties.spine
+    }
+    if not axes or len(axes) != sum(e.type == "corridor" for e in layout.elements):
+        return None
+    if any(
+        not nav.spaces[key].covers(line) or line.intersects(nav.blocked)
+        for key, line in axes.items()
+    ):
+        return None
+    merged = unary_union(list(axes.values()))
+    graph = nx.Graph()
+    ends = set()
+    for line in getattr(merged, "geoms", [merged]):
+        positions = {line.project(Point(p)) for p in line.coords}
+        for u, _, pt, _, v in nav.links:
+            if (v in nav.exits or u in nav.exits) and pt.distance(line) < 0.25:
+                d = line.project(pt)
+                positions.add(d)
+                ends.add(line.interpolate(d).coords[0])
+        pts = [line.interpolate(d).coords[0] for d in sorted(positions)]
+        graph.add_edges_from(pairwise(pts))
+    if not ends:
+        return None
+    if any(
+        not ends.intersection(component) for component in nx.connected_components(graph)
+    ):
+        return None
+    runs = []
+    for node in graph:
+        if graph.degree(node) != 1 or node in ends:
+            continue
+        path = [node]
+        while True:
+            nxt = next((x for x in graph[path[-1]] if x not in path), None)
+            if nxt is None:
+                break
+            path.append(nxt)
+            if graph.degree(nxt) != 2 or nxt in ends:
+                break
+        if len(path) > 1:
+            runs.append(path)
+    return max(runs, key=lambda p: LineString(p).length, default=[])
+
+
+def analyze(layout, s, propose=False):
+    if len(layout.elements) > 500:
+        raise ValueError("Use at most 500 elements per study.")
+    nav = Navigation(layout)
+    step = 0.5 if sum(g.area for g in nav.spaces.values()) > 300 else 0.25
+    graph, groups, exits, anchor = walking(nav, step)
+    targets = [n for group in groups.values() for n in group]
+    if not targets:
+        raise ValueError("No sampleable walking area at 0.90 m clearance.")
+    result = {
+        "step": step,
+        "travel": distances(graph, exits, targets, s.travel),
+        "dead": dead_ends(layout, nav),
+        "missing_spaces": [k for k, v in nav.by_space.items() if not v],
+        "hints": [],
+    }
+    ext = s.extinguishers
+    if ext is not None:
+        limit, cap, rating = {
+            "light": (20, 300, 2),
+            "moderate": (20, 150, 3),
+            "high": (15, 100, 4),
+            "us-a": (22.9, None, None),
+            "custom": (s.distance, None, None),
+        }[s.preset]
+        if len(set(ext)) != len(ext):
+            raise ValueError("Use distinct extinguisher locations.")
+        starts = []
+        for xy in ext:
+            pt = Point(xy)
+            if nav.barriers.contains(pt):
+                raise ValueError(
+                    "An extinguisher point is inside a wall or obstruction."
+                )
+            valid = []
+            for key, region in nav.regions.items():
+                if not nav.spaces[key[0]].covers(pt) or pt.distance(region) > 0.8:
+                    continue
+                dest = nearest_points(region, pt)[0]
+                segment = LineString([pt, dest])
+                if pt.distance(dest) > 1e-8 and (
+                    not nav.spaces[key[0]].covers(segment)
+                    or segment.crosses(nav.barriers)
+                ):
+                    continue
+                valid.append((pt.distance(dest), key, dest))
+            if not valid:
+                raise ValueError(
+                    f"Unreachable extinguisher point {xy}. Place it inside the accessible side of its space."
+                )
+            gap, key, q = min(valid, key=lambda row: row[0])
+            node = anchor(key, q)
+            src = (("station", len(starts)), xy)
+            graph.add_edge(src, node, weight=gap)
+            starts.append(src)
+        area = unary_union(list(nav.spaces.values())).area
+        minimum = max(1 if area < 100 else 2, math.ceil(area / cap)) if cap else None
+        coverage = distances(graph, starts, targets, limit)
+        result["ext"] = {
+            **coverage,
+            "points": ext,
+            "minimum": minimum,
+            "rating": rating,
+            "cap": cap,
+        }
+        if propose and coverage["outside"]:
+            missed = {
+                n
+                for n, cell in zip(targets, coverage["cells"], strict=True)
+                if cell[2] is None or cell[2] > limit
+            }
+            keep_clear = unary_union(
+                [
+                    area
+                    for d in layout.elements
+                    if d.type == "door"
+                    for area in (physical_shape(d).buffer(1), door_sweep(d))
+                    if area is not None
+                ]
+            )
+            pool = [
+                n
+                for n in targets
+                if nav.spaces[n[0][0]].boundary.distance(Point(n[1])) < 0.85
+                and not keep_clear.covers(Point(n[1]))
+            ]
+            sets = {
+                n: missed.intersection(
+                    nx.single_source_dijkstra_path_length(graph, n, cutoff=limit)
+                )
+                for n in pool[:: max(1, math.ceil(len(pool) / 50))]
+            }
+            for _ in range(5):
+                best = max(sets, key=lambda n: len(sets[n] & missed), default=None)
+                if not best or not sets[best] & missed:
+                    break
+                result["hints"].append({"kind": "extinguishers", "point": best[1]})
+                missed -= sets.pop(best)
+    if s.heads is not None:
+        result["sprinkler"] = sprinklers(
+            layout, nav, s, step, result["hints"] if propose else None
+        )
+    return result
+
+
+def sprinklers(layout, nav, s, step, hints):
+    walls = unary_union(
+        [physical_shape(e) for e in layout.elements if e.type == "wall"]
+    )
+    if s.minimum > s.span or s.offset > s.wall_limit:
+        raise ValueError("Check the minimum and maximum sprinkler distances.")
+    points = [Point(x) for x in s.heads]
+    cells = []
+    conflicts = []
+    used = set()
+    for key, g in nav.spaces.items():
+        if key in s.exclude:
+            continue
+        room = g.difference(walls)
+        if room.is_empty:
+            continue
+        pts = samples(room, step)
+        if len(cells) + len(pts) > 16000:
+            raise ValueError("Too many ceiling samples.")
+        local = [i for i, p in enumerate(points) if room.contains(p)]
+        used.update(local)
+        neighbors = nx.Graph()
+        neighbors.add_nodes_from(local)
+        for i, j in combinations(local, 2):
+            if not room.covers(LineString([points[i], points[j]])):
+                continue
+            d = points[i].distance(points[j])
+            if d <= s.span:
+                neighbors.add_edge(i, j)
+            if d < s.minimum:
+                conflicts.append(f"Heads {i + 1} and {j + 1} too close")
+        if local and not nx.is_connected(neighbors):
+            conflicts.append(
+                f"{key} has separate groups at the {s.span} m neighbor limit"
+            )
+        if len(local) * s.area < room.area:
+            conflicts.append(f"{key} exceeds aggregate head area")
+        covered = np.full(len(pts), np.inf)
+        for i in local:
+            p = points[i]
+            if room.boundary.distance(p) < s.offset:
+                conflicts.append(f"Head {i + 1} too close to wall")
+            rays = sh.linestrings([[p.coords[0], q] for q in pts])
+            visible = sh.covers(room, rays)
+            covered = np.minimum(covered, np.where(visible, sh.length(rays), np.inf))
+        edge = sh.distance(sh.points(pts), room.boundary) < step * 0.5 + 1e-8
+        limits = np.where(edge, min(s.radius, s.wall_limit), s.radius)
+        missed = covered > limits
+        if np.any(edge & (covered > s.wall_limit)):
+            conflicts.append(f"{key} has perimeter samples beyond {s.wall_limit} m")
+        covered = np.where(edge & missed & (covered <= s.radius), np.inf, covered)
+        cells.extend(
+            [*q, float(v) if math.isfinite(v) else None]
+            for q, v in zip(pts, covered, strict=True)
+        )
+        if hints is not None and missed.any():
+            candidates = [
+                pt
+                for pt, bad in zip(pts, missed, strict=True)
+                if bad
+                and room.boundary.distance(Point(pt)) >= s.offset
+                and all(Point(pt).distance(points[i]) >= s.minimum for i in local)
+            ]
+
+            def score(pt, pts=pts, room=room, missed=missed, limits=limits):
+                rays = sh.linestrings([[pt, q] for q in pts])
+                return int(
+                    np.sum(missed & sh.covers(room, rays) & (sh.length(rays) <= limits))
+                )
+
+            if candidates:
+                best = max(
+                    candidates[:: max(1, math.ceil(len(candidates) / 18))], key=score
+                )
+                if score(best) > 0:
+                    hints.append({"kind": "heads", "point": best})
+    if len(used) != len(points):
+        conflicts.append("Head outside reviewed spaces or in wall")
+    return {
+        "points": s.heads,
+        "cells": cells,
+        "limit": s.radius,
+        "conflicts": conflicts,
+        "outside": sum(c[2] is None or c[2] > s.radius for c in cells),
+    }

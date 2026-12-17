@@ -10,6 +10,9 @@ export type ElementType =
 export type VersionLabel = "A" | "B" | "WORKING_COPY";
 
 export interface ElementProperties {
+  front_face?: "N"|"E"|"S"|"W"|null;
+  hinge?: "start"|"end"|null;
+  swing_side?: "left"|"right"|null;
   movable?: boolean | null;
   thickness_m?: number | null;
   width_m?: number | null;
@@ -48,7 +51,13 @@ export interface LayoutElement {
   source_ref: SourceRef;
 }
 
+export interface Study {
+ preset:"light"|"moderate"|"high"|"us-a"|"custom";
+ travel:number; dead:number; distance:number; radius:number; area:number; minimum:number; offset:number; span:number; wall_limit:number;
+ exclude:string[]; extinguishers:Point2D[]|null;heads:Point2D[]|null;
+}
 export interface LayoutDocument {
+  study?: Study|null;
   layout_version_id: string;
   version_label: VersionLabel;
   units: "m";

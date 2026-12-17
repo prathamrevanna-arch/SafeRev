@@ -43,11 +43,17 @@ def guard(request: Request):
             require_project(row[0])
     if request.method == "POST":
         expensive = request.url.path.endswith(("/agnes/runs", "/alternatives"))
+        study = request.url.path.endswith("/study")
         minute = int(time.time() // 60)
         with connect() as db:
             db.execute("DELETE FROM quotas WHERE window<?", (minute - 1,))
             for bucket, limit in [
                 (identity.get(), 120),
+                *(
+                    [("all-studies", 90), ("studies-" + identity.get(), 24)]
+                    if study
+                    else []
+                ),
                 *(
                     [("all-provider-runs", 30), ("runs-" + identity.get(), 8)]
                     if expensive
@@ -82,11 +88,7 @@ async def session(request, call_next):
                 chunks.append(chunk)
             request._body = b"".join(chunks)
         response = await call_next(request)
-        if (
-            not cookie
-            and request.method == "POST"
-            and request.url.path.rstrip("/").endswith("/projects")
-        ):
+        if not cookie and request.url.path.startswith("/api/"):
             response.set_cookie(
                 "sr_session",
                 key,

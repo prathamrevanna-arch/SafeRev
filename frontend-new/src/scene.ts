@@ -11,9 +11,14 @@ const loader = new GLTFLoader();
 let library: Promise<T.Group[]> | undefined;
 export const assets = () =>
   (library ??= Promise.all(
-    ["wall", "opening", "storage", "equipment"].map((name) =>
-      loader.loadAsync("/models/" + name + ".glb").then((g) => g.scene),
-    ),
+    [
+      "wall.glb",
+      "opening.glb",
+      "storage.glb",
+      "equipment.glb",
+      "extinguisher.gltf",
+      "sprinkler.gltf",
+    ].map((name) => loader.loadAsync("/models/" + name).then((g) => g.scene)),
   ));
 export type View = {
   az: number;
@@ -49,6 +54,7 @@ export function build(
   view: View,
   models: T.Group[],
   ghost?: LayoutDocument,
+  study?: import("./StudyPanel").Overlay,
 ) {
   const scene = new T.Scene(),
     labels: { p: T.Vector3; text: string; tone: string }[] = [];
@@ -209,7 +215,21 @@ export function build(
           ) < 1e-6 &&
           Math.abs(dist(p, q) - dist(r, s)) < 1e-6 &&
           Math.abs(dist(q, r) - dist(s, p)) < 1e-6;
-        if (rectangular)
+        const face = e.properties.front_face;
+        const aligned =
+          Math.abs(p[0] - q[0]) < 1e-6 || Math.abs(p[1] - q[1]) < 1e-6;
+        if (rectangular && face && aligned) {
+          const size = bounds.getSize(new T.Vector3()),
+            side = face === "E" || face === "W";
+          model(
+            t === "equipment" ? 3 : 2,
+            center,
+            side ? size.z : size.x,
+            h,
+            side ? size.x : size.z,
+            ("SENW".indexOf(face) * Math.PI) / 2,
+          );
+        } else if (rectangular)
           model(
             t === "equipment" ? 3 : 2,
             center,
@@ -246,6 +266,28 @@ export function build(
         ),
       );
     else outline(g, 0.08, "#14c7a2", 0.11);
+    if (
+      t === "door" &&
+      g.kind === "linestring" &&
+      e.properties.hinge &&
+      e.properties.swing_side
+    ) {
+      const endpoints = [
+        g.coordinates[0],
+        g.coordinates[g.coordinates.length - 1],
+      ];
+      if (e.properties.hinge === "end") endpoints.reverse();
+      const [p, q] = endpoints,
+        r = dist(p, q),
+        angle = Math.atan2(q[1] - p[1], q[0] - p[0]);
+      const arc = Array.from({ length: 33 }, (_, i): Point2D => {
+        const a =
+          angle +
+          ((e.properties.swing_side === "left" ? 1 : -1) * i * Math.PI) / 64;
+        return [p[0] + r * Math.cos(a), p[1] + r * Math.sin(a)];
+      });
+      segments([...arc, p], (u, v) => bar(u, v, 0.115, 0.035, "#30bdef"));
+    }
     if (t === "exit" && g.kind !== "polygon")
       labels.push({
         p: vec(g.kind === "point" ? g.coordinates : g.coordinates[0], 0.75),
@@ -294,10 +336,72 @@ export function build(
       });
     }
   }
+  if (study) {
+    const { heat, layer, step } = study;
+    const tile = new T.BoxGeometry(step * 0.95, 0.028, step * 0.95),
+      mat = new T.MeshStandardMaterial({ transparent: true, opacity: 0.8 });
+    resources.add(tile);
+    resources.add(mat);
+    const tiles = new T.InstancedMesh(tile, mat, heat.cells.length);
+    heat.cells.forEach(([x, y, value], index) => {
+      tiles.setMatrixAt(index, new T.Matrix4().makeTranslation(x, 0.055, -y));
+      tiles.setColorAt(
+        index,
+        new T.Color(
+          study.lost?.has(x + "," + y)
+            ? "#ff2089"
+            : value == null
+              ? "#863ad1"
+              : value > heat.limit
+                ? "#ee2332"
+                : value > heat.limit * 0.8
+                  ? "#db7927"
+                  : "#009673",
+        ),
+      );
+    });
+    scene.add(tiles);
+    if (heat.route)
+      segments(heat.route, (p, q) => bar(p, q, 0.18, 0.072, "#ffeb82"));
+    if (study.dead)
+      segments(study.dead, (p, q) => bar(p, q, 0.1, 0.04, "#1497fb"));
+    for (const p of study.hints) {
+      mesh(new T.TorusGeometry(0.23, 0.045, 8, 20), "#ffbb00").position.copy(
+        vec(p, layer === "sprinkler" ? view.height : 1),
+      );
+      labels.push({
+        p: vec(p, layer === "sprinkler" ? view.height : 1),
+        text: "+",
+        tone: "object",
+      });
+    }
+  }
+  for (const [i, p] of (plan.study?.extinguishers ?? []).entries()) {
+    model(4, vec(p, 0.59), 1, 1, 1, 0);
+    if (view.labels)
+      labels.push({ p: vec(p, 1.46), text: "EXT " + (i + 1), tone: "object" });
+  }
+  for (const [i, p] of (plan.study?.heads ?? []).entries()) {
+    model(5, vec(p, view.height), 1, 1, 1, 0);
+    mesh(
+      new T.CylinderGeometry(0.016, 0.016, view.height - 0.1),
+      "#78bada",
+      0.46,
+    ).position.copy(vec(p, view.height / 2));
+    if (view.labels)
+      labels.push({
+        p: vec(p, view.height + 0.2),
+        text: "H " + (i + 1),
+        tone: "object",
+      });
+  }
   return {
     scene,
     labels,
     dispose() {
+      scene.traverse((o) => {
+        if (o instanceof T.InstancedMesh) o.dispose();
+      });
       resources.forEach((r) => r.dispose());
     },
   };

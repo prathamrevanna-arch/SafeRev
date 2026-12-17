@@ -166,6 +166,40 @@
             "default": null,
             "title": "Equipment Kind"
           },
+          "front_face": {
+            "anyOf": [
+              {
+                "enum": [
+                  "N",
+                  "E",
+                  "S",
+                  "W"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Front Face"
+          },
+          "hinge": {
+            "anyOf": [
+              {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hinge"
+          },
           "movable": {
             "anyOf": [
               {
@@ -245,6 +279,22 @@
             ],
             "default": null,
             "title": "Swing Direction"
+          },
+          "swing_side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Swing Side"
           },
           "thickness_m": {
             "anyOf": [
@@ -374,6 +424,17 @@
             ],
             "title": "Source Units",
             "type": "string"
+          },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Study"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "transform": {
             "$ref": "#/$defs/SourceTransform"
@@ -855,6 +916,148 @@
           "is_mirrored"
         ],
         "title": "SourceTransform",
+        "type": "object"
+      },
+      "Study": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "default": 12,
+            "exclusiveMinimum": 0,
+            "maximum": 500,
+            "title": "Area",
+            "type": "number"
+          },
+          "dead": {
+            "default": 6,
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "title": "Dead",
+            "type": "number"
+          },
+          "distance": {
+            "default": 15,
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "title": "Distance",
+            "type": "number"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "extinguishers": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Extinguishers"
+          },
+          "heads": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Heads"
+          },
+          "minimum": {
+            "default": 1.8,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Minimum",
+            "type": "number"
+          },
+          "offset": {
+            "default": 0.1,
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "number"
+          },
+          "preset": {
+            "default": "custom",
+            "enum": [
+              "light",
+              "moderate",
+              "high",
+              "us-a",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "radius": {
+            "default": 2,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Radius",
+            "type": "number"
+          },
+          "span": {
+            "default": 4,
+            "exclusiveMinimum": 0,
+            "maximum": 30,
+            "title": "Span",
+            "type": "number"
+          },
+          "travel": {
+            "default": 30,
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "title": "Travel",
+            "type": "number"
+          },
+          "wall_limit": {
+            "default": 2,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Wall Limit",
+            "type": "number"
+          }
+        },
+        "title": "Study",
         "type": "object"
       },
       "VerificationResult": {
@@ -1619,6 +1822,40 @@
             "default": null,
             "title": "Equipment Kind"
           },
+          "front_face": {
+            "anyOf": [
+              {
+                "enum": [
+                  "N",
+                  "E",
+                  "S",
+                  "W"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Front Face"
+          },
+          "hinge": {
+            "anyOf": [
+              {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hinge"
+          },
           "movable": {
             "anyOf": [
               {
@@ -1698,6 +1935,22 @@
             ],
             "default": null,
             "title": "Swing Direction"
+          },
+          "swing_side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Swing Side"
           },
           "thickness_m": {
             "anyOf": [
@@ -1874,6 +2127,148 @@
         ],
         "title": "SourceTransform",
         "type": "object"
+      },
+      "Study": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "default": 12,
+            "exclusiveMinimum": 0,
+            "maximum": 500,
+            "title": "Area",
+            "type": "number"
+          },
+          "dead": {
+            "default": 6,
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "title": "Dead",
+            "type": "number"
+          },
+          "distance": {
+            "default": 15,
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "title": "Distance",
+            "type": "number"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "extinguishers": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Extinguishers"
+          },
+          "heads": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Heads"
+          },
+          "minimum": {
+            "default": 1.8,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Minimum",
+            "type": "number"
+          },
+          "offset": {
+            "default": 0.1,
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "number"
+          },
+          "preset": {
+            "default": "custom",
+            "enum": [
+              "light",
+              "moderate",
+              "high",
+              "us-a",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "radius": {
+            "default": 2,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Radius",
+            "type": "number"
+          },
+          "span": {
+            "default": 4,
+            "exclusiveMinimum": 0,
+            "maximum": 30,
+            "title": "Span",
+            "type": "number"
+          },
+          "travel": {
+            "default": 30,
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "title": "Travel",
+            "type": "number"
+          },
+          "wall_limit": {
+            "default": 2,
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "title": "Wall Limit",
+            "type": "number"
+          }
+        },
+        "title": "Study",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -1922,6 +2317,17 @@
         ],
         "title": "Source Units",
         "type": "string"
+      },
+      "study": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Study"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       },
       "transform": {
         "$ref": "#/$defs/SourceTransform"

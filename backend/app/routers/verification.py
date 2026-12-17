@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.access import require_project
@@ -244,6 +244,7 @@ def _finalize_run(response: AgnesRunResponse) -> AgnesRunResponse:
 
 @router.post("/agnes/runs", status_code=201, response_model=AgnesRunResponse)
 def run_agnes_cycle(
+    background: BackgroundTasks,
     payload: AgnesRunRequest,
     agnes_client: Annotated[AgnesClient, Depends(get_agnes_client)],
 ):
@@ -424,6 +425,14 @@ def run_agnes_cycle(
                 after,
                 child.layout_version_id,
             )
+            if any(
+                row.rule_id == "R03" and row.status == "FAIL"
+                for row in after.rule_evaluations
+            ) and not any(
+                row.rule_id == "R03" and row.status == "FAIL"
+                for row in before_assessment.rule_evaluations
+            ):
+                continue
             if check.status != "RESOLVED":
                 continue
             pid = str(uuid.uuid4())
@@ -465,66 +474,34 @@ def run_agnes_cycle(
                     ),
                 )
             choices.append(choice)
-        model = "Placement search"
-        status = "not_applicable"
-        usage = {}
-        note = None
-        retries = 0
         if choices and payload.ask_provider:
-            objective = (
-                payload.objective
-                + " Select one exact action from this checked list and explain why. Preserve element_id, dx and dy. "
-                + json.dumps([c.proposal.model_dump() for c in choices])
-            )
-            context = build_proposal_context(
-                layout, target_finding, profile.rule_config, objective=objective
-            )
-            if isinstance(agnes_client, AgnesClient):
-                agnes_client.deadline = deadline + 12
-            try:
-                reply = agnes_client.propose_fix(context)
-                usage = reply.usage
-                status = reply.cost_status
-                retries = reply.transient_retries
-                act = reply.proposal
-                match = next(
-                    (
-                        i
-                        for i, c in enumerate(choices)
-                        if act.action == "move_element"
-                        and (act.element_id, act.dx, act.dy)
-                        == (c.proposal.element_id, c.proposal.dx, c.proposal.dy)
-                    ),
-                    None,
+            preliminary = _finalize_run(
+                AgnesRunResponse(
+                    run_id=run_id,
+                    profile_version_id=profile.profile_version_id,
+                    objective=payload.objective
+                    + " "
+                    + payload.preferences.model_dump_json(),
+                    model="Placement search",
+                    state="RUNNING",
+                    result=choices[0],
+                    alternatives=choices,
+                    stop_reason="Verified moves ready. Waiting for Agnes to rank them.",
                 )
-                if match is not None:
-                    model = reply.model
-                    choices.insert(0, choices.pop(match))
-                    note = "Agnes recommendation · " + act.reason
-                else:
-                    note = "Agnes did not select an exact checked move. Showing ranked geometric options."
-            except (AgnesTerminalError, AgnesTransientError, AgnesResponseError) as exc:
-                note = "Agnes unavailable. Showing ranked geometric options."
-                retries = exc.transient_retries
-                status = "unconfirmed"
-                usage = getattr(agnes_client, "last_usage", {})
-        return _finalize_run(
-            AgnesRunResponse(
-                run_id=run_id,
-                profile_version_id=profile.profile_version_id,
-                objective=payload.objective
-                + " "
-                + payload.preferences.model_dump_json(),
-                model=model,
-                cost_status=status,
-                usage=usage,
-                total_transport_retries=retries,
-                result=choices[0] if choices else None,
-                alternatives=choices,
-                stop_reason=note
-                if choices
-                else "No verified placement found within the search limits. Review locked items, allowed room, access space or maximum distance.",
             )
+            background.add_task(
+                _rank_moves,
+                run_id,
+                profile,
+                payload,
+                choices,
+                layout,
+                target_finding,
+                agnes_client,
+            )
+            return preliminary
+        return _rank_moves(
+            run_id, profile, payload, choices, layout, target_finding, agnes_client
         )
 
     if target_finding.status == "INDETERMINATE":
@@ -1156,3 +1133,83 @@ def get_project_report(
             for r in agnes_run_rows
         ],
     }
+
+
+@router.get("/projects/{project_id}/ranking/{run_id}", response_model=AgnesRunResponse)
+def ranking(project_id: str, run_id: str):
+    with connect() as db:
+        row = db.execute(
+            "SELECT response_json FROM agnes_runs WHERE project_id=? AND run_id=?",
+            (project_id, run_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Run not found")
+    return AgnesRunResponse.model_validate_json(row[0])
+
+
+def _rank_moves(
+    run_id, profile, payload, choices, layout, target_finding, agnes_client
+):
+    model = "Placement search"
+    status = "not_applicable"
+    usage = {}
+    note = None
+    retries = 0
+    if choices and payload.ask_provider:
+        objective = (
+            payload.objective
+            + " Select one exact action from this checked list and explain why. Preserve element_id, dx, dy and angle_deg. "
+            + json.dumps([c.proposal.model_dump() for c in choices])
+        )
+        context = build_proposal_context(
+            layout, target_finding, profile.rule_config, objective=objective
+        )
+        if isinstance(agnes_client, AgnesClient):
+            agnes_client.deadline = time.monotonic() + 12
+        try:
+            reply = agnes_client.propose_fix(context)
+            usage = reply.usage
+            status = reply.cost_status
+            retries = reply.transient_retries
+            act = reply.proposal
+            match = next(
+                (
+                    i
+                    for i, c in enumerate(choices)
+                    if act.action == "move_element"
+                    and (act.element_id, act.dx, act.dy, act.angle_deg or 0)
+                    == (
+                        c.proposal.element_id,
+                        c.proposal.dx,
+                        c.proposal.dy,
+                        c.proposal.angle_deg or 0,
+                    )
+                ),
+                None,
+            )
+            if match is not None:
+                model = reply.model
+                note = f"Agnes recommends option {match + 1} · " + act.reason
+            else:
+                note = "Agnes did not select an exact checked move. Showing ranked geometric options."
+        except (AgnesTerminalError, AgnesTransientError, AgnesResponseError) as exc:
+            note = "Agnes unavailable. Showing ranked geometric options."
+            retries = exc.transient_retries
+            status = "unconfirmed"
+            usage = getattr(agnes_client, "last_usage", {})
+    return _finalize_run(
+        AgnesRunResponse(
+            run_id=run_id,
+            profile_version_id=profile.profile_version_id,
+            objective=payload.objective + " " + payload.preferences.model_dump_json(),
+            model=model,
+            cost_status=status,
+            usage=usage,
+            total_transport_retries=retries,
+            result=choices[0] if choices else None,
+            alternatives=choices,
+            stop_reason=note
+            if choices
+            else "No verified placement found within the search limits. Review locked items, allowed room, access space or maximum distance.",
+        )
+    )

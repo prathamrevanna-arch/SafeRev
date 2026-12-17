@@ -1,6 +1,7 @@
+import { useRanking } from "./useRanking";
 import { CandidatePanel, Delta } from "./CandidatePanel";
 import { DxfLayerMapper, mappedDxfLayers } from "./DxfLayerMapper";
-import { exportReport } from "./report";
+import { exportReport, saveJSON } from "./report";
 import { useEffect, useRef, useState } from "react";
 import type {
   AgnesRunResponse,
@@ -24,6 +25,7 @@ import {
 } from "./api";
 import { lazy, Suspense } from "react";
 const PlanViewer = lazy(() => import("./PlanViewer"));
+import StudyPanel from "./StudyPanel";
 import { PlanDetails, defaults } from "./PlanDetails";
 import SprinklerCanvas from "./SprinklerCanvas";
 
@@ -273,13 +275,12 @@ export default function App() {
   const loadConnection = async () => {
     setConnectionBusy(true);
     try {
-      const [health, nextProfiles, nextScenarios, nextProjects] =
-        await Promise.all([
-          api.health(),
-          api.profiles(),
-          api.scenarios(),
-          api.projects(),
-        ]);
+      const nextProfiles = await api.profiles();
+      const [health, nextScenarios, nextProjects] = await Promise.all([
+        api.health(),
+        api.scenarios(),
+        api.projects(),
+      ]);
       if (health.status !== "ok")
         throw new ApiError(
           "The review service did not report a healthy status.",
@@ -385,13 +386,11 @@ export default function App() {
 
   const jumpToSection = (id: string) => {
     setMenu(false);
-    document
-      .getElementById(id)
-      ?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
+    document.getElementById(id)?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
   };
 
   const reloadProjects = async () => {
@@ -1107,6 +1106,14 @@ export default function App() {
     }
   };
 
+  useRanking(
+    projectId,
+    layout?.layout_version_id,
+    agnesResult,
+    setAgnesResult,
+    setReportData,
+  );
+
   const decide = async (decision: "APPROVED" | "REJECTED") => {
     const verificationId = verification?.verification_id;
     if (!verificationId) return;
@@ -1163,7 +1170,7 @@ export default function App() {
     }
   };
 
-  const downloadReport = async () => {
+  const downloadReport = async (proof = false) => {
     try {
       const [data, saved] = await Promise.all([
         api.report(projectId, layout?.layout_version_id),
@@ -1184,7 +1191,16 @@ export default function App() {
         for (const k of fields)
           data[k] = [...(data[k] as unknown[]), ...(page[k] as unknown[])];
       }
-      exportReport(data, saved.layouts, profiles);
+      if (proof)
+        saveJSON("SafeRev-review.json", {
+          format: "SafeRev evidence v1",
+          current: layout?.layout_version_id,
+          earlier: earlier?.layout_version_id,
+          profiles,
+          revisions: saved.layouts,
+          history: data,
+        });
+      else exportReport(data, saved.layouts, profiles);
     } catch (e) {
       showError(e, "Could not refresh project history.");
     }
@@ -1813,7 +1829,10 @@ export default function App() {
                   </div>
                   <div className="review-head-actions">
                     {reportData && (
-                      <button className="quiet-button" onClick={downloadReport}>
+                      <button
+                        className="quiet-button"
+                        onClick={() => downloadReport()}
+                      >
                         Download project history ↓
                       </button>
                     )}
@@ -2391,7 +2410,7 @@ export default function App() {
                           {reportData && (
                             <button
                               className="quiet-button panel-download"
-                              onClick={downloadReport}
+                              onClick={() => downloadReport()}
                             >
                               Download project history
                             </button>
@@ -2459,6 +2478,35 @@ export default function App() {
                     prefs={prefs}
                     set={setPrefs}
                     busy={busy}
+                  />
+                )}
+                {layout && (
+                  <div className="sr-options">
+                    <button
+                      onClick={() => saveJSON("SafeRev-plan.json", layout)}
+                    >
+                      Download reusable plan
+                    </button>
+                    <button onClick={() => downloadReport(true)}>
+                      Download review evidence
+                    </button>
+                    <span>
+                      Save a copy before leaving this demo. Server storage can
+                      reset.
+                    </span>
+                  </div>
+                )}
+                {layout && (
+                  <StudyPanel
+                    key={
+                      layout.layout_version_id +
+                      "-" +
+                      earlier?.layout_version_id
+                    }
+                    plan={layout}
+                    earlier={earlier}
+                    busy={busy}
+                    onSave={saveDetails}
                   />
                 )}
                 {agnesPanel}
@@ -2815,7 +2863,10 @@ export default function App() {
                     </div>
                   )}
                   {reportData && (
-                    <button className="quiet-button" onClick={downloadReport}>
+                    <button
+                      className="quiet-button"
+                      onClick={() => downloadReport()}
+                    >
                       Download project history ↓
                     </button>
                   )}

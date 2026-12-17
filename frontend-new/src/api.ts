@@ -49,7 +49,8 @@ function validate(path: string, value: unknown) {
     validate("/check", body.assessment);
     assert("AssessmentResult", body.baseline);
     if (!Array.isArray(body.changes)) throw new ApiError("Missing change list");
-  } else if (path === "/agnes/runs") assert("AgnesRunResponse", body);
+  } else if (path === "/agnes/runs" || path.includes("/ranking/"))
+    assert("AgnesRunResponse", body);
   else if (path.endsWith("/approve")) assert("ApprovalRecord", body);
   else if (path.includes("/findings") || path.includes("/report")) {
     if (!Array.isArray(body.findings))
@@ -201,6 +202,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  study: (plan: LayoutDocument) =>
+    request<import("./StudyPanel").MapData>("/study", {
+      method: "POST",
+      body: JSON.stringify(plan),
+    }),
+  ranking: (project: string, run: string) =>
+    request<AgnesRunResponse>(
+      "/projects/" +
+        encodeURIComponent(project) +
+        "/ranking/" +
+        encodeURIComponent(run),
+    ),
   health: async () => {
     let response: Response;
     try {

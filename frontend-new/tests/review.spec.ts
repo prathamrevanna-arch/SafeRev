@@ -57,6 +57,46 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await page.getByLabel("Current plan B").selectOption({ index: 0 });
   await expect(page.locator(".finding-card")).toHaveCount(0);
   await button(/Compare plans and run checks/).click();
-  await expect(page.locator(".state-fail")).toHaveCount(2);
+  await expect(page.locator(".state-fail")).toHaveCount(3);
+  const evidence = page.waitForEvent("download");
+  await button(/Download review evidence/).click();
+  const snapshot = JSON.parse(
+    await readFile(await (await evidence).path(), "utf8"),
+  );
+  expect(snapshot.revisions.length).toBeGreaterThanOrEqual(3);
+  expect(snapshot.revisions[0].layout.elements.length).toBeGreaterThan(0);
+  await page.locator(".study summary").click();
+  await button(/Run 3D study/).click();
+  await expect(page.getByText(/[1-9]\d* previously covered/)).toBeVisible();
+  await page
+    .locator(".study .sr-viewer")
+    .screenshot({ path: info.outputPath("routes.png") });
+  await page.locator(".study").getByLabel("Extinguishers").selectOption("none");
+  await page.locator(".study").getByLabel("Sprinklers").selectOption("none");
+  await button(/Run 3D study/).click();
+  await expect(page.getByText(/samples outside limit/)).toBeVisible();
+  await button(/Try addition/).click();
+  await button(/Run 3D study/).click();
+  await expect(page.getByText(/samples outside limit/)).toBeVisible();
+  await page
+    .locator(".study .sr-viewer")
+    .screenshot({ path: info.outputPath("study.png") });
+  await button(/Extinguisher reach/).click();
+  await button(/Try addition/).click();
+  await button(/Run 3D study/).click();
+  await expect(page.getByText(/samples outside limit/)).toBeVisible();
+  await expect(
+    page.locator(".study .sr-label").filter({ hasText: "EXT 1" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".study .sr-label").filter({ hasText: "H 1" }),
+  ).toBeVisible();
+  await page
+    .locator(".study .sr-viewer")
+    .screenshot({ path: info.outputPath("equipment.png") });
+  await button(/Save study as revision/).click();
+  await expect(
+    page.getByText(/Saved and checked a new revision/),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

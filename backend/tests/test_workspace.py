@@ -89,7 +89,7 @@ def test_current_history_isolation_and_concurrent_adoption(workspace):
             f["status"] == "FAIL"
             for f in c.get(url + "/findings", params=query).json()["findings"]
         )
-        == 2
+        == 3
     )
 
 
@@ -116,3 +116,54 @@ def test_invalid_coordinates_and_barrier(workspace):
         json={"layout_version_id": version, "profile_version_id": PROFILE},
     ).json()["rule_evaluations"]
     assert {r["rule_id"] for r in checks if r["status"] == "FAIL"} >= {"R03", "R04"}
+
+
+def test_ranking_only_recommends_verified_moves(workspace):
+    from types import SimpleNamespace
+
+    from backend.app.routers.verification import get_agnes_client
+
+    class Fake:
+        def propose_fix(self, context):
+            return SimpleNamespace(
+                usage={},
+                cost_status="not_applicable",
+                transient_retries=0,
+                proposal=SimpleNamespace(
+                    action="move_element",
+                    element_id="FURN-012",
+                    dx=300,
+                    dy=500,
+                    angle_deg=90,
+                ),
+            )
+
+    c, url = workspace
+    version = upload(c, url).json()["layout_version_id"]
+    query = {"layout_version_id": version, "profile_version_id": PROFILE}
+    c.post(url + "/check", json=query).raise_for_status()
+    app.dependency_overrides[get_agnes_client] = Fake
+    try:
+        response = c.post(
+            ROOT + "/agnes/runs",
+            json={
+                **query,
+                "objective": "Move to a clear location",
+                "target_finding_key": "CORRIDOR_CLEARANCE:CORR-01",
+                "ask_provider": True,
+                "preferences": {"room": "ROOM-02"},
+            },
+        )
+        response.raise_for_status()
+        initial = response.json()
+        assert initial["state"] == "RUNNING" and initial["alternatives"]
+        path = url + "/ranking/" + initial["run_id"]
+        final = c.get(path).json()
+        assert final["state"] == "COMPLETE"
+        assert final["alternatives"] == initial["alternatives"]
+        assert "did not select" in final["stop_reason"]
+        with TestClient(app) as other:
+            assert other.get(path).status_code == 404
+            assert other.cookies.get("sr_session")
+    finally:
+        app.dependency_overrides.pop(get_agnes_client)
