@@ -284,5 +284,9 @@ def test_api_route_with_real_engine(isolated_env):
     assert report.status_code == 200
     body = report.json()
     assert body["layout_a_version_id"] == "fixture-c03-a"
-    assert body["layout_b_version_id"] == "fixture-c03-b"
+    assert body["layout_b_version_id"] == approve.json()["adopted_id"] != "fixture-c03-b"
+    assert all(f["status"]!="FAIL" for f in body["findings"])
+    saved=client.get(f"/api/v1/projects/{project_id}/layouts").json()["layouts"]
+    assert saved[-1]["parent_id"]=="fixture-c03-b"
+    assert saved[-1]["layout"]["elements"]!=saved[-2]["layout"]["elements"]
     assert len(body["agnes_runs"]) == 1

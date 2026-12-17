@@ -35,9 +35,7 @@ IMPROVEMENT_DIRECTION: dict[str, Literal["higher", "lower"]] = {
 _IMPROVEMENT_EPSILON = 1e-9
 
 
-def _find_by_key(
-    findings: list[RuleFinding], finding_key: str
-) -> RuleFinding | None:
+def _find_by_key(findings: list[RuleFinding], finding_key: str) -> RuleFinding | None:
     return next((f for f in findings if f.finding_key == finding_key), None)
 
 
@@ -53,8 +51,14 @@ def _measured_value_improved(
     if before_finding.measured_value is None or after_finding.measured_value is None:
         return False
     if direction == "higher":
-        return after_finding.measured_value > before_finding.measured_value + _IMPROVEMENT_EPSILON
-    return after_finding.measured_value < before_finding.measured_value - _IMPROVEMENT_EPSILON
+        return (
+            after_finding.measured_value
+            > before_finding.measured_value + _IMPROVEMENT_EPSILON
+        )
+    return (
+        after_finding.measured_value
+        < before_finding.measured_value - _IMPROVEMENT_EPSILON
+    )
 
 
 _FINDING_RULE_IDS: dict[str, str] = {
@@ -98,7 +102,9 @@ def _target_subject_id(finding_key: str) -> str | None:
 def _rule_evaluation(
     assessment: AssessmentResult, rule_id: str
 ) -> RuleEvaluation | None:
-    return next((ev for ev in assessment.rule_evaluations if ev.rule_id == rule_id), None)
+    return next(
+        (ev for ev in assessment.rule_evaluations if ev.rule_id == rule_id), None
+    )
 
 
 def _subject_result(
@@ -106,7 +112,9 @@ def _subject_result(
 ) -> RuleSubjectResult | None:
     if evaluation is None or subject_id is None:
         return None
-    return next((s for s in evaluation.subject_results if s.subject_id == subject_id), None)
+    return next(
+        (s for s in evaluation.subject_results if s.subject_id == subject_id), None
+    )
 
 
 def _finding_keys(assessment: AssessmentResult, status: str) -> set[str]:
@@ -160,7 +168,35 @@ def _relevant_indeterminacy(
                 relevant.add(finding.finding_key)
 
     # Missing/unevaluated target results are handled separately as target uncertainty.
-    return relevant
+    return relevant | new_unknown
+
+
+def worsening(before, after):
+    by_key = {f.finding_key: f for f in before if f.status == "FAIL"}
+    levels = {"info": 0, "warning": 1, "medium": 2, "high": 3, "critical": 4}
+    changes = []
+    for f in after:
+        old = by_key.get(f.finding_key)
+        if (
+            old
+            and f.status == "FAIL"
+            and (
+                _measured_value_improved(f, old)
+                or levels.get(f.severity.lower(), 0)
+                > levels.get(old.severity.lower(), 0)
+            )
+        ):
+            changes.append(
+                {
+                    "key": f.finding_key,
+                    "before": old.measured_value,
+                    "after": f.measured_value,
+                    "unit": f.unit,
+                    "before_severity": old.severity,
+                    "after_severity": f.severity,
+                }
+            )
+    return changes
 
 
 def evaluate_assessment_verification(
@@ -188,6 +224,8 @@ def evaluate_assessment_verification(
     after_fail_list = sorted(after_fails)
     after_target_fails = target_finding_key in after_fails
 
+    worse = worsening(before_assessment.findings, after_assessment.findings)
+
     def result(
         status: str,
         summary: str,
@@ -202,6 +240,7 @@ def evaluate_assessment_verification(
             before_fail_keys=before_fail_list,
             after_fail_keys=after_fail_list,
             new_fail_keys=new_fail_keys,
+            worsened_findings=worse,
             before_indeterminate_keys=sorted(before_indeterminate),
             after_indeterminate_keys=sorted(after_indeterminate),
             relevant_indeterminate_keys=sorted(relevant),
@@ -212,21 +251,52 @@ def evaluate_assessment_verification(
         )
 
     if before_eval is None or before_subject is None:
-        return result("INDETERMINATE", "The target rule or subject was not evaluated in the baseline.", {target_finding_key})
+        return result(
+            "INDETERMINATE",
+            "The target rule or subject was not evaluated in the baseline.",
+            {target_finding_key},
+        )
     if target_finding_key not in before_fails:
-        return result("UNRESOLVED", "The selected target was not a failing finding in the baseline.")
+        return result(
+            "UNRESOLVED",
+            "The selected target was not a failing finding in the baseline.",
+        )
     if after_eval is None or after_subject is None:
-        return result("INDETERMINATE", "The target rule or subject is missing from the proposed-plan assessment.", {target_finding_key})
+        return result(
+            "INDETERMINATE",
+            "The target rule or subject is missing from the proposed-plan assessment.",
+            {target_finding_key},
+        )
     if after_subject.status in {"INDETERMINATE", "NOT_EVALUATED"}:
         keys = set(after_subject.finding_keys) or {target_finding_key}
-        return result("INDETERMINATE", "The target subject could not be confirmed after the proposal.", keys)
-    if after_subject.status == "NOT_APPLICABLE" and before_subject.status != "NOT_APPLICABLE":
-        return result("INDETERMINATE", "The target subject became not applicable and cannot be called resolved.", {target_finding_key})
+        return result(
+            "INDETERMINATE",
+            "The target subject could not be confirmed after the proposal.",
+            keys,
+        )
+    if (
+        after_subject.status == "NOT_APPLICABLE"
+        and before_subject.status != "NOT_APPLICABLE"
+    ):
+        return result(
+            "INDETERMINATE",
+            "The target subject became not applicable and cannot be called resolved.",
+            {target_finding_key},
+        )
 
+    if worse:
+        return result("REGRESSION", "An existing failure worsened.")
     if relevant_unknown:
-        return result("INDETERMINATE", "Relevant checks remain indeterminate after the proposal.", relevant_unknown)
+        return result(
+            "INDETERMINATE",
+            "Relevant checks remain indeterminate after the proposal.",
+            relevant_unknown,
+        )
     if new_fail_keys:
-        return result("REGRESSION", f"New failing finding(s) introduced: {', '.join(new_fail_keys)}")
+        return result(
+            "REGRESSION",
+            f"New failing finding(s) introduced: {', '.join(new_fail_keys)}",
+        )
     if not after_target_fails and after_subject.status == "PASS":
         return result(
             "RESOLVED",
@@ -240,7 +310,9 @@ def evaluate_assessment_verification(
             "PARTIALLY_RESOLVED",
             f"Target finding {target_finding_key} improved from {before_target.measured_value} to {after_target.measured_value}.",
         )
-    return result("UNRESOLVED", f"Target finding {target_finding_key} remains unresolved.")
+    return result(
+        "UNRESOLVED", f"Target finding {target_finding_key} remains unresolved."
+    )
 
 
 def preserve_r07_target_pair(
@@ -269,18 +341,28 @@ def preserve_r07_target_pair(
         return after_assessment
 
     route = next(
-        (e for e in after_layout.elements if e.id == route_id and e.type in {"exit_route", "exit"}),
+        (
+            e
+            for e in after_layout.elements
+            if e.id == route_id and e.type in {"exit_route", "exit"}
+        ),
         None,
     )
     before_target = _find_by_key(before_assessment.findings, target_finding_key)
     if route is None:
         status = "INDETERMINATE"
         measured = None
-        explanation = "The original exit route or exit is missing from the proposed plan."
+        explanation = (
+            "The original exit route or exit is missing from the proposed plan."
+        )
         evidence = before_target.evidence_geometry if before_target else []
     else:
         obstacle = next(
-            (e for e in after_layout.elements if e.id == obstacle_id and e.type in {"furniture", "equipment"}),
+            (
+                e
+                for e in after_layout.elements
+                if e.id == obstacle_id and e.type in {"furniture", "equipment"}
+            ),
             None,
         )
         if obstacle is None:
@@ -312,7 +394,10 @@ def preserve_r07_target_pair(
                         kind="linestring",
                         coordinates=[
                             [round(float(p_route.x), 4), round(float(p_route.y), 4)],
-                            [round(float(p_obstacle.x), 4), round(float(p_obstacle.y), 4)],
+                            [
+                                round(float(p_obstacle.x), 4),
+                                round(float(p_obstacle.y), 4),
+                            ],
                         ],
                     ),
                     element_ids=[route_id, obstacle_id],
@@ -337,9 +422,19 @@ def preserve_r07_target_pair(
                     "selected_route_id": route_id,
                     "obstacle_id": obstacle_id,
                     "target_pair_preserved": True,
-                    "obstacle_removed": not any(e.id == obstacle_id for e in after_layout.elements),
-                    **({"distance_m": round(measured, 4)} if measured is not None else {}),
-                    **({"buffer_m": profile.rule_config.exit_route_buffer_m} if profile.rule_config.exit_route_buffer_m is not None else {}),
+                    "obstacle_removed": not any(
+                        e.id == obstacle_id for e in after_layout.elements
+                    ),
+                    **(
+                        {"distance_m": round(measured, 4)}
+                        if measured is not None
+                        else {}
+                    ),
+                    **(
+                        {"buffer_m": profile.rule_config.exit_route_buffer_m}
+                        if profile.rule_config.exit_route_buffer_m is not None
+                        else {}
+                    ),
                 },
             }
         )
@@ -359,16 +454,20 @@ def preserve_r07_target_pair(
         findings.append(target_finding)
     statuses = [s.status for s in subjects]
     aggregate = (
-        "FAIL" if "FAIL" in statuses else
-        "INDETERMINATE" if "INDETERMINATE" in statuses else
-        "NOT_EVALUATED" if "NOT_EVALUATED" in statuses else
-        "PASS"
+        "FAIL"
+        if "FAIL" in statuses
+        else "INDETERMINATE"
+        if "INDETERMINATE" in statuses
+        else "NOT_EVALUATED"
+        if "NOT_EVALUATED" in statuses
+        else "PASS"
     )
     updated_eval = after_eval.model_copy(
         update={"subject_results": subjects, "findings": findings, "status": aggregate}
     )
     updated_evals = [
-        updated_eval if ev.rule_id == "R07" else ev for ev in after_assessment.rule_evaluations
+        updated_eval if ev.rule_id == "R07" else ev
+        for ev in after_assessment.rule_evaluations
     ]
     all_findings = [f for ev in updated_evals for f in ev.findings]
     return after_assessment.model_copy(
@@ -401,6 +500,18 @@ def evaluate_verification(
     before_fail_list = sorted(before_fails)
     after_fail_list = sorted(after_fails)
 
+    worse = worsening(before_findings, after_findings)
+    if worse:
+        return VerificationResult(
+            status="REGRESSION",
+            target_finding_key=target_finding_key,
+            worsened_findings=worse,
+            before_fail_keys=before_fail_list,
+            after_fail_keys=after_fail_list,
+            new_fail_keys=new_fail_keys,
+            working_copy_version_id=working_copy_version_id,
+            summary="An existing failure worsened.",
+        )
     if indeterminate_keys:
         return VerificationResult(
             status="INDETERMINATE",
@@ -477,9 +588,7 @@ def verify_proposal(
         )
 
     baseline_findings = (
-        before_findings
-        if before_findings is not None
-        else rules_runner(layout, config)
+        before_findings if before_findings is not None else rules_runner(layout, config)
     )
     after_findings = rules_runner(apply_result.working_copy, config)
     return evaluate_verification(

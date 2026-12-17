@@ -11,6 +11,13 @@ class GeometryValidationError(ValueError):
     """A layout contains a shape that cannot safely be used for analysis."""
 
 
+def physical_shape(element):
+    shape = to_shapely(element.geometry)
+    if element.type == "wall" and shape.geom_type == "LineString":
+        return shape.buffer((element.properties.thickness_m or 0.15)/2, cap_style="flat", join_style="mitre")
+    return shape
+
+
 def to_shapely(spec: GeometrySpec) -> BaseGeometry:
     """Translate the shared point/linestring/polygon shape into Shapely."""
     coords = spec.coordinates

@@ -40,14 +40,20 @@ class GeometrySpec(BaseModel):
     @field_validator("coordinates")
     @classmethod
     def coordinates_must_be_finite_numbers(cls, value: Any) -> Any:
-        def walk(item: Any) -> None:
+        count = 0
+
+        def walk(item: Any, depth: int = 0) -> None:
+            nonlocal count
+            if depth > 3 or count > 16384:
+                raise ValueError("Geometry exceeds vertex or nesting limit")
             if isinstance(item, (list, tuple)):
                 for child in item:
-                    walk(child)
+                    walk(child, depth + 1)
                 return
+            count += 1
             if isinstance(item, bool) or not isinstance(item, (int, float)):
-                raise TypeError("coordinates must contain only numeric x/y values")
-            if not (-float("inf") < float(item) < float("inf")):
+                raise ValueError("coordinates must contain only numeric x/y values")  # noqa: TRY004 - Pydantic converts ValueError to 422
+            if not (-1e12 <= item <= 1e12):
                 raise ValueError("coordinates must be finite")
 
         walk(value)
@@ -88,7 +94,7 @@ class GeometrySpec(BaseModel):
 
 
 class ElementProperties(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
     movable: bool | None = None
     thickness_m: float | None = Field(default=None, gt=0)
     width_m: float | None = Field(default=None, gt=0)
@@ -96,7 +102,7 @@ class ElementProperties(BaseModel):
     occupiable: bool | None = None
     occupancy_count: int | None = Field(default=None, ge=0)
     swing_direction: Literal["INWARD", "OUTWARD_TO_EXIT", "UNKNOWN"] | None = None
-    spine: list[Point2D] | None = None
+    spine: list[Point2D] | None = Field(default=None, max_length=1024)
     equipment_kind: str | None = None
 
     @model_validator(mode="after")
@@ -114,6 +120,20 @@ class SourceRef(BaseModel):
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
+def geometry_compatible(element_type: str, geometry_kind: str) -> bool:
+    allowed = {
+        "wall": {"linestring", "polygon"},
+        "room": {"polygon"},
+        "corridor": {"polygon"},
+        "door": {"point", "linestring"},
+        "furniture": {"polygon"},
+        "equipment": {"polygon"},
+        "exit": {"point", "linestring"},
+        "exit_route": {"linestring", "polygon"},
+    }
+    return geometry_kind in allowed[element_type]
+
+
 class LayoutElement(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(min_length=1)
@@ -124,6 +144,8 @@ class LayoutElement(BaseModel):
 
     @model_validator(mode="after")
     def default_room_occupiable(self) -> LayoutElement:
+        if not geometry_compatible(self.type, self.geometry.kind):
+            raise ValueError(f"{self.type} cannot use {self.geometry.kind} geometry")
         if self.type == "room" and self.properties.occupiable is None:
             self.properties.occupiable = True
         return self
@@ -259,7 +281,7 @@ class LayoutDocument(BaseModel):
     unit_resolution_status: UnitResolutionStatus
     transform: SourceTransform
     bounds: tuple[float, float, float, float]
-    elements: list[LayoutElement]
+    elements: list[LayoutElement] = Field(max_length=10000)
     warnings: list[str]
 
     @field_validator("bounds")
@@ -279,6 +301,37 @@ class LayoutDocument(BaseModel):
     @model_validator(mode="after")
     def element_ids_are_unique(self) -> LayoutDocument:
         ids = [element.id for element in self.elements]
+        kinds = {e.id: e.type for e in self.elements}
+        for e in self.elements:
+            if e.properties.connects:
+                left, right = e.properties.connects
+                if left == right or any(
+                    kinds.get(ref) not in {"room", "corridor", "exit"}
+                    for ref in (left, right)
+                ):
+                    raise ValueError(f"{e.id} has invalid door references")
+        if (
+            sum(
+                1 for e in self.elements if e.type in {"corridor", "exit_route", "room"}
+            )
+            * len(ids)
+            > 1500000
+        ):
+            raise ValueError(
+                "Too many spatial comparisons. Split the plan into smaller drawings."
+            )
+        for el in self.elements:
+            if (
+                el.properties.spine
+                and sum(
+                    ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+                    for (x1, y1), (x2, y2) in zip(
+                        el.properties.spine, el.properties.spine[1:], strict=False
+                    )
+                )
+                > 2000
+            ):
+                raise ValueError("Corridor spine exceeds analysis limit")
         if len(ids) != len(set(ids)):
             raise ValueError("element IDs must be unique within a layout")
         return self
@@ -305,4 +358,3 @@ class DemoScenario(BaseModel):
 class DemoScenarioDetail(DemoScenario):
     layout_a: LayoutDocument | None
     layout_b: LayoutDocument
-

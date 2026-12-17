@@ -149,6 +149,7 @@ def test_rule_engine_failure_is_saved_as_indeterminate(project, monkeypatch):
 def test_check_endpoint_requires_explicit_profile_version_id(project):
     _upload(project, "c03_vB.json")
     client = TestClient(app)
+    project = client.post("/api/v1/projects",json={"name":"Profile validation"}).json()["project_id"]
     missing_profile = client.post(f"/api/v1/projects/{project}/check", json={})
     assert missing_profile.status_code == 422
 

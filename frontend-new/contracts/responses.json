@@ -1,0 +1,2181 @@
+{
+  "AgnesRunResponse": {
+    "$defs": {
+      "AgnesRunAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "after_assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssessmentResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "attempt_number": {
+            "title": "Attempt Number",
+            "type": "integer"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Feedback"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ProposalAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "transport_retries": {
+            "default": 0,
+            "title": "Transport Retries",
+            "type": "integer"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/VerificationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "attempt_number",
+          "status"
+        ],
+        "title": "AgnesRunAttempt",
+        "type": "object"
+      },
+      "AssessmentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "layout_version_id": {
+            "minLength": 1,
+            "title": "Layout Version Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "INVALID_INPUT_BLOCKED",
+              "CRITICAL_EGRESS_VIOLATION",
+              "HIGH_EGRESS_VIOLATION",
+              "SUPPLEMENTAL_FIRE_SAFETY_FINDINGS",
+              "INCOMPLETE_REVIEW",
+              "REVIEW_REQUIRED_WARNINGS",
+              "NO_VIOLATIONS_IN_EVALUATED_CHECKS"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "profile_version_id": {
+            "minLength": 1,
+            "title": "Profile Version Id",
+            "type": "string"
+          },
+          "rule_evaluations": {
+            "items": {
+              "$ref": "#/$defs/RuleEvaluation"
+            },
+            "title": "Rule Evaluations",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout_version_id",
+          "profile_version_id",
+          "outcome",
+          "rule_evaluations",
+          "findings",
+          "warnings"
+        ],
+        "title": "AssessmentResult",
+        "type": "object"
+      },
+      "ElementProperties": {
+        "additionalProperties": true,
+        "properties": {
+          "connects": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Connects"
+          },
+          "equipment_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Equipment Kind"
+          },
+          "movable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Movable"
+          },
+          "occupancy_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Occupancy Count"
+          },
+          "occupiable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Occupiable"
+          },
+          "spine": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 1024,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Spine"
+          },
+          "swing_direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "INWARD",
+                  "OUTWARD_TO_EXIT",
+                  "UNKNOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Swing Direction"
+          },
+          "thickness_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thickness M"
+          },
+          "width_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Width M"
+          }
+        },
+        "title": "ElementProperties",
+        "type": "object"
+      },
+      "FindingEvidenceGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "element_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Element Ids",
+            "type": "array"
+          },
+          "geometry": {
+            "$ref": "#/$defs/GeometrySpec"
+          },
+          "role": {
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "geometry",
+          "element_ids"
+        ],
+        "title": "FindingEvidenceGeometry",
+        "type": "object"
+      },
+      "GeometrySpec": {
+        "additionalProperties": false,
+        "description": "One 2D shape in the project's meter-based coordinate system.",
+        "properties": {
+          "coordinates": {
+            "title": "Coordinates"
+          },
+          "kind": {
+            "enum": [
+              "point",
+              "linestring",
+              "polygon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "coordinates"
+        ],
+        "title": "GeometrySpec",
+        "type": "object"
+      },
+      "LayoutDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "bounds": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Bounds",
+            "type": "array"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/$defs/LayoutElement"
+            },
+            "maxItems": 10000,
+            "title": "Elements",
+            "type": "array"
+          },
+          "layout_version_id": {
+            "minLength": 1,
+            "title": "Layout Version Id",
+            "type": "string"
+          },
+          "source_units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "ft",
+              "in",
+              "UNKNOWN"
+            ],
+            "title": "Source Units",
+            "type": "string"
+          },
+          "transform": {
+            "$ref": "#/$defs/SourceTransform"
+          },
+          "unit_resolution_status": {
+            "enum": [
+              "DECLARED",
+              "CONFIRMED_IN_PREFLIGHT",
+              "UNRESOLVED"
+            ],
+            "title": "Unit Resolution Status",
+            "type": "string"
+          },
+          "units": {
+            "const": "m",
+            "title": "Units",
+            "type": "string"
+          },
+          "version_label": {
+            "enum": [
+              "A",
+              "B",
+              "WORKING_COPY"
+            ],
+            "title": "Version Label",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout_version_id",
+          "version_label",
+          "units",
+          "source_units",
+          "unit_resolution_status",
+          "transform",
+          "bounds",
+          "elements",
+          "warnings"
+        ],
+        "title": "LayoutDocument",
+        "type": "object"
+      },
+      "LayoutElement": {
+        "additionalProperties": false,
+        "properties": {
+          "geometry": {
+            "$ref": "#/$defs/GeometrySpec"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "properties": {
+            "$ref": "#/$defs/ElementProperties"
+          },
+          "source_ref": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "type": {
+            "enum": [
+              "wall",
+              "room",
+              "corridor",
+              "door",
+              "furniture",
+              "equipment",
+              "exit",
+              "exit_route"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "geometry"
+        ],
+        "title": "LayoutElement",
+        "type": "object"
+      },
+      "ProposalAction": {
+        "additionalProperties": false,
+        "description": "Explicit, whitelisted proposal action targeting a single layout element.",
+        "properties": {
+          "action": {
+            "enum": [
+              "move_element",
+              "rotate_element",
+              "remove_element",
+              "flag_for_manual_redesign"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "angle_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Angle Deg"
+          },
+          "dx": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dx"
+          },
+          "dy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dy"
+          },
+          "element_id": {
+            "minLength": 1,
+            "title": "Element Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "element_id"
+        ],
+        "title": "ProposalAction",
+        "type": "object"
+      },
+      "RuleEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Evaluated Reason"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE",
+              "NOT_EVALUATED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_results": {
+            "items": {
+              "$ref": "#/$defs/RuleSubjectResult"
+            },
+            "title": "Subject Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule_id",
+          "status",
+          "not_evaluated_reason",
+          "findings",
+          "subject_results"
+        ],
+        "title": "RuleEvaluation",
+        "type": "object"
+      },
+      "RuleFinding": {
+        "additionalProperties": false,
+        "description": "One deterministic rule result attached to a specific layout version.",
+        "properties": {
+          "affected_elements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Elements",
+            "type": "array"
+          },
+          "evidence_geometry": {
+            "items": {
+              "$ref": "#/$defs/FindingEvidenceGeometry"
+            },
+            "title": "Evidence Geometry",
+            "type": "array"
+          },
+          "evidence_metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Evidence Metrics",
+            "type": "object"
+          },
+          "explanation": {
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "finding_id": {
+            "format": "uuid",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "finding_key": {
+            "minLength": 1,
+            "title": "Finding Key",
+            "type": "string"
+          },
+          "layout_version_id": {
+            "minLength": 1,
+            "title": "Layout Version Id",
+            "type": "string"
+          },
+          "measured_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Value"
+          },
+          "pinch_point": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinch Point"
+          },
+          "required_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Value"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "minLength": 1,
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "m",
+              "m2",
+              "ratio",
+              "count"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "finding_key",
+          "rule_id",
+          "status",
+          "severity",
+          "affected_elements",
+          "measured_value",
+          "required_value",
+          "unit",
+          "pinch_point",
+          "evidence_geometry",
+          "evidence_metrics",
+          "explanation",
+          "layout_version_id"
+        ],
+        "title": "RuleFinding",
+        "type": "object"
+      },
+      "RuleSubjectResult": {
+        "additionalProperties": false,
+        "properties": {
+          "finding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Finding Keys",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE",
+              "NOT_EVALUATED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_id",
+          "status",
+          "finding_keys"
+        ],
+        "title": "RuleSubjectResult",
+        "type": "object"
+      },
+      "SourceRef": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "format": {
+            "default": "json",
+            "title": "Format",
+            "type": "string"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Handle"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Layer"
+          }
+        },
+        "title": "SourceRef",
+        "type": "object"
+      },
+      "SourceTransform": {
+        "additionalProperties": false,
+        "properties": {
+          "is_mirrored": {
+            "title": "Is Mirrored",
+            "type": "boolean"
+          },
+          "origin_offset_m": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Origin Offset M",
+            "type": "array"
+          },
+          "rotation_deg": {
+            "title": "Rotation Deg",
+            "type": "number"
+          },
+          "scale_factor_to_m": {
+            "title": "Scale Factor To M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "scale_factor_to_m",
+          "origin_offset_m",
+          "rotation_deg",
+          "is_mirrored"
+        ],
+        "title": "SourceTransform",
+        "type": "object"
+      },
+      "VerificationResult": {
+        "additionalProperties": false,
+        "description": "Deterministic verification outcome comparing before/after rule findings.",
+        "properties": {
+          "after_fail_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After Fail Keys",
+            "type": "array"
+          },
+          "after_indeterminate_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After Indeterminate Keys",
+            "type": "array"
+          },
+          "before_fail_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Fail Keys",
+            "type": "array"
+          },
+          "before_indeterminate_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Indeterminate Keys",
+            "type": "array"
+          },
+          "indeterminate_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Indeterminate Keys",
+            "type": "array"
+          },
+          "new_fail_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "New Fail Keys",
+            "type": "array"
+          },
+          "relevant_indeterminate_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Relevant Indeterminate Keys",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "RESOLVED",
+              "PARTIALLY_RESOLVED",
+              "UNRESOLVED",
+              "REGRESSION",
+              "INVALID_PROPOSAL",
+              "INDETERMINATE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_finding_key": {
+            "minLength": 1,
+            "title": "Target Finding Key",
+            "type": "string"
+          },
+          "target_subject_id": {
+            "default": "UNKNOWN",
+            "minLength": 1,
+            "title": "Target Subject Id",
+            "type": "string"
+          },
+          "verification_id": {
+            "title": "Verification Id",
+            "type": "string"
+          },
+          "working_copy_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Working Copy Version Id"
+          },
+          "worsened_findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Worsened Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "target_finding_key"
+        ],
+        "title": "VerificationResult",
+        "type": "object"
+      },
+      "VerifyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "after_assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssessmentResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "after_findings": {
+            "items": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "title": "After Findings",
+            "type": "array"
+          },
+          "before_assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssessmentResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "before_findings": {
+            "items": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "title": "Before Findings",
+            "type": "array"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "iteration": {
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "profile_version_id": {
+            "title": "Profile Version Id",
+            "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ProposalAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/$defs/VerificationResult"
+          },
+          "verification_id": {
+            "title": "Verification Id",
+            "type": "string"
+          },
+          "working_copy": {
+            "$ref": "#/$defs/LayoutDocument"
+          }
+        },
+        "required": [
+          "verification_id",
+          "proposal_id",
+          "finding_id",
+          "iteration",
+          "profile_version_id",
+          "verification",
+          "working_copy",
+          "before_findings",
+          "after_findings"
+        ],
+        "title": "VerifyResponse",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "alternatives": {
+        "items": {
+          "$ref": "#/$defs/VerifyResponse"
+        },
+        "title": "Alternatives",
+        "type": "array"
+      },
+      "attempts": {
+        "items": {
+          "$ref": "#/$defs/AgnesRunAttempt"
+        },
+        "title": "Attempts",
+        "type": "array"
+      },
+      "cost_status": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Cost Status"
+      },
+      "model": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Model"
+      },
+      "objective": {
+        "title": "Objective",
+        "type": "string"
+      },
+      "profile_version_id": {
+        "title": "Profile Version Id",
+        "type": "string"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/VerifyResponse"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "run_id": {
+        "title": "Run Id",
+        "type": "string"
+      },
+      "seeded_demo": {
+        "default": false,
+        "title": "Seeded Demo",
+        "type": "boolean"
+      },
+      "state": {
+        "default": "COMPLETE",
+        "enum": [
+          "RUNNING",
+          "COMPLETE",
+          "FAILED",
+          "EXPIRED"
+        ],
+        "title": "State",
+        "type": "string"
+      },
+      "stop_reason": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Stop Reason"
+      },
+      "total_transport_retries": {
+        "default": 0,
+        "title": "Total Transport Retries",
+        "type": "integer"
+      },
+      "usage": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "title": "Usage",
+        "type": "object"
+      }
+    },
+    "required": [
+      "run_id",
+      "profile_version_id",
+      "objective"
+    ],
+    "title": "AgnesRunResponse",
+    "type": "object"
+  },
+  "ApprovalRecord": {
+    "additionalProperties": false,
+    "properties": {
+      "adopted_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Adopted Id"
+      },
+      "approval_id": {
+        "title": "Approval Id",
+        "type": "string"
+      },
+      "decided_at": {
+        "title": "Decided At",
+        "type": "string"
+      },
+      "decision": {
+        "enum": [
+          "APPROVED",
+          "REJECTED"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
+      "reviewer_note": {
+        "title": "Reviewer Note",
+        "type": "string"
+      },
+      "verification_id": {
+        "title": "Verification Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "approval_id",
+      "verification_id",
+      "decision",
+      "reviewer_note",
+      "decided_at"
+    ],
+    "title": "ApprovalRecord",
+    "type": "object"
+  },
+  "AssessmentResult": {
+    "$defs": {
+      "FindingEvidenceGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "element_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Element Ids",
+            "type": "array"
+          },
+          "geometry": {
+            "$ref": "#/$defs/GeometrySpec"
+          },
+          "role": {
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "geometry",
+          "element_ids"
+        ],
+        "title": "FindingEvidenceGeometry",
+        "type": "object"
+      },
+      "GeometrySpec": {
+        "additionalProperties": false,
+        "description": "One 2D shape in the project's meter-based coordinate system.",
+        "properties": {
+          "coordinates": {
+            "title": "Coordinates"
+          },
+          "kind": {
+            "enum": [
+              "point",
+              "linestring",
+              "polygon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "coordinates"
+        ],
+        "title": "GeometrySpec",
+        "type": "object"
+      },
+      "RuleEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Evaluated Reason"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE",
+              "NOT_EVALUATED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_results": {
+            "items": {
+              "$ref": "#/$defs/RuleSubjectResult"
+            },
+            "title": "Subject Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule_id",
+          "status",
+          "not_evaluated_reason",
+          "findings",
+          "subject_results"
+        ],
+        "title": "RuleEvaluation",
+        "type": "object"
+      },
+      "RuleFinding": {
+        "additionalProperties": false,
+        "description": "One deterministic rule result attached to a specific layout version.",
+        "properties": {
+          "affected_elements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Elements",
+            "type": "array"
+          },
+          "evidence_geometry": {
+            "items": {
+              "$ref": "#/$defs/FindingEvidenceGeometry"
+            },
+            "title": "Evidence Geometry",
+            "type": "array"
+          },
+          "evidence_metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Evidence Metrics",
+            "type": "object"
+          },
+          "explanation": {
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "finding_id": {
+            "format": "uuid",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "finding_key": {
+            "minLength": 1,
+            "title": "Finding Key",
+            "type": "string"
+          },
+          "layout_version_id": {
+            "minLength": 1,
+            "title": "Layout Version Id",
+            "type": "string"
+          },
+          "measured_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Value"
+          },
+          "pinch_point": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinch Point"
+          },
+          "required_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Value"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "minLength": 1,
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "m",
+              "m2",
+              "ratio",
+              "count"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "finding_key",
+          "rule_id",
+          "status",
+          "severity",
+          "affected_elements",
+          "measured_value",
+          "required_value",
+          "unit",
+          "pinch_point",
+          "evidence_geometry",
+          "evidence_metrics",
+          "explanation",
+          "layout_version_id"
+        ],
+        "title": "RuleFinding",
+        "type": "object"
+      },
+      "RuleSubjectResult": {
+        "additionalProperties": false,
+        "properties": {
+          "finding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Finding Keys",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "INDETERMINATE",
+              "NOT_APPLICABLE",
+              "NOT_EVALUATED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_id",
+          "status",
+          "finding_keys"
+        ],
+        "title": "RuleSubjectResult",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "findings": {
+        "items": {
+          "$ref": "#/$defs/RuleFinding"
+        },
+        "title": "Findings",
+        "type": "array"
+      },
+      "layout_version_id": {
+        "minLength": 1,
+        "title": "Layout Version Id",
+        "type": "string"
+      },
+      "outcome": {
+        "enum": [
+          "INVALID_INPUT_BLOCKED",
+          "CRITICAL_EGRESS_VIOLATION",
+          "HIGH_EGRESS_VIOLATION",
+          "SUPPLEMENTAL_FIRE_SAFETY_FINDINGS",
+          "INCOMPLETE_REVIEW",
+          "REVIEW_REQUIRED_WARNINGS",
+          "NO_VIOLATIONS_IN_EVALUATED_CHECKS"
+        ],
+        "title": "Outcome",
+        "type": "string"
+      },
+      "profile_version_id": {
+        "minLength": 1,
+        "title": "Profile Version Id",
+        "type": "string"
+      },
+      "rule_evaluations": {
+        "items": {
+          "$ref": "#/$defs/RuleEvaluation"
+        },
+        "title": "Rule Evaluations",
+        "type": "array"
+      },
+      "warnings": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Warnings",
+        "type": "array"
+      }
+    },
+    "required": [
+      "layout_version_id",
+      "profile_version_id",
+      "outcome",
+      "rule_evaluations",
+      "findings",
+      "warnings"
+    ],
+    "title": "AssessmentResult",
+    "type": "object"
+  },
+  "LayoutDocument": {
+    "$defs": {
+      "ElementProperties": {
+        "additionalProperties": true,
+        "properties": {
+          "connects": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Connects"
+          },
+          "equipment_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Equipment Kind"
+          },
+          "movable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Movable"
+          },
+          "occupancy_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Occupancy Count"
+          },
+          "occupiable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Occupiable"
+          },
+          "spine": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 1024,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Spine"
+          },
+          "swing_direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "INWARD",
+                  "OUTWARD_TO_EXIT",
+                  "UNKNOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Swing Direction"
+          },
+          "thickness_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thickness M"
+          },
+          "width_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Width M"
+          }
+        },
+        "title": "ElementProperties",
+        "type": "object"
+      },
+      "GeometrySpec": {
+        "additionalProperties": false,
+        "description": "One 2D shape in the project's meter-based coordinate system.",
+        "properties": {
+          "coordinates": {
+            "title": "Coordinates"
+          },
+          "kind": {
+            "enum": [
+              "point",
+              "linestring",
+              "polygon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "coordinates"
+        ],
+        "title": "GeometrySpec",
+        "type": "object"
+      },
+      "LayoutElement": {
+        "additionalProperties": false,
+        "properties": {
+          "geometry": {
+            "$ref": "#/$defs/GeometrySpec"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "properties": {
+            "$ref": "#/$defs/ElementProperties"
+          },
+          "source_ref": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "type": {
+            "enum": [
+              "wall",
+              "room",
+              "corridor",
+              "door",
+              "furniture",
+              "equipment",
+              "exit",
+              "exit_route"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "geometry"
+        ],
+        "title": "LayoutElement",
+        "type": "object"
+      },
+      "SourceRef": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "format": {
+            "default": "json",
+            "title": "Format",
+            "type": "string"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Handle"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Layer"
+          }
+        },
+        "title": "SourceRef",
+        "type": "object"
+      },
+      "SourceTransform": {
+        "additionalProperties": false,
+        "properties": {
+          "is_mirrored": {
+            "title": "Is Mirrored",
+            "type": "boolean"
+          },
+          "origin_offset_m": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Origin Offset M",
+            "type": "array"
+          },
+          "rotation_deg": {
+            "title": "Rotation Deg",
+            "type": "number"
+          },
+          "scale_factor_to_m": {
+            "title": "Scale Factor To M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "scale_factor_to_m",
+          "origin_offset_m",
+          "rotation_deg",
+          "is_mirrored"
+        ],
+        "title": "SourceTransform",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "bounds": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "title": "Bounds",
+        "type": "array"
+      },
+      "elements": {
+        "items": {
+          "$ref": "#/$defs/LayoutElement"
+        },
+        "maxItems": 10000,
+        "title": "Elements",
+        "type": "array"
+      },
+      "layout_version_id": {
+        "minLength": 1,
+        "title": "Layout Version Id",
+        "type": "string"
+      },
+      "source_units": {
+        "enum": [
+          "mm",
+          "cm",
+          "m",
+          "ft",
+          "in",
+          "UNKNOWN"
+        ],
+        "title": "Source Units",
+        "type": "string"
+      },
+      "transform": {
+        "$ref": "#/$defs/SourceTransform"
+      },
+      "unit_resolution_status": {
+        "enum": [
+          "DECLARED",
+          "CONFIRMED_IN_PREFLIGHT",
+          "UNRESOLVED"
+        ],
+        "title": "Unit Resolution Status",
+        "type": "string"
+      },
+      "units": {
+        "const": "m",
+        "title": "Units",
+        "type": "string"
+      },
+      "version_label": {
+        "enum": [
+          "A",
+          "B",
+          "WORKING_COPY"
+        ],
+        "title": "Version Label",
+        "type": "string"
+      },
+      "warnings": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Warnings",
+        "type": "array"
+      }
+    },
+    "required": [
+      "layout_version_id",
+      "version_label",
+      "units",
+      "source_units",
+      "unit_resolution_status",
+      "transform",
+      "bounds",
+      "elements",
+      "warnings"
+    ],
+    "title": "LayoutDocument",
+    "type": "object"
+  },
+  "RuleFinding": {
+    "$defs": {
+      "FindingEvidenceGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "element_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Element Ids",
+            "type": "array"
+          },
+          "geometry": {
+            "$ref": "#/$defs/GeometrySpec"
+          },
+          "role": {
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "geometry",
+          "element_ids"
+        ],
+        "title": "FindingEvidenceGeometry",
+        "type": "object"
+      },
+      "GeometrySpec": {
+        "additionalProperties": false,
+        "description": "One 2D shape in the project's meter-based coordinate system.",
+        "properties": {
+          "coordinates": {
+            "title": "Coordinates"
+          },
+          "kind": {
+            "enum": [
+              "point",
+              "linestring",
+              "polygon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "coordinates"
+        ],
+        "title": "GeometrySpec",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "One deterministic rule result attached to a specific layout version.",
+    "properties": {
+      "affected_elements": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Affected Elements",
+        "type": "array"
+      },
+      "evidence_geometry": {
+        "items": {
+          "$ref": "#/$defs/FindingEvidenceGeometry"
+        },
+        "title": "Evidence Geometry",
+        "type": "array"
+      },
+      "evidence_metrics": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": "Evidence Metrics",
+        "type": "object"
+      },
+      "explanation": {
+        "minLength": 1,
+        "title": "Explanation",
+        "type": "string"
+      },
+      "finding_id": {
+        "format": "uuid",
+        "title": "Finding Id",
+        "type": "string"
+      },
+      "finding_key": {
+        "minLength": 1,
+        "title": "Finding Key",
+        "type": "string"
+      },
+      "layout_version_id": {
+        "minLength": 1,
+        "title": "Layout Version Id",
+        "type": "string"
+      },
+      "measured_value": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Measured Value"
+      },
+      "pinch_point": {
+        "anyOf": [
+          {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Pinch Point"
+      },
+      "required_value": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Required Value"
+      },
+      "rule_id": {
+        "minLength": 1,
+        "title": "Rule Id",
+        "type": "string"
+      },
+      "severity": {
+        "minLength": 1,
+        "title": "Severity",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "PASS",
+          "FAIL",
+          "INDETERMINATE",
+          "NOT_APPLICABLE"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "unit": {
+        "enum": [
+          "m",
+          "m2",
+          "ratio",
+          "count"
+        ],
+        "title": "Unit",
+        "type": "string"
+      }
+    },
+    "required": [
+      "finding_id",
+      "finding_key",
+      "rule_id",
+      "status",
+      "severity",
+      "affected_elements",
+      "measured_value",
+      "required_value",
+      "unit",
+      "pinch_point",
+      "evidence_geometry",
+      "evidence_metrics",
+      "explanation",
+      "layout_version_id"
+    ],
+    "title": "RuleFinding",
+    "type": "object"
+  }
+}

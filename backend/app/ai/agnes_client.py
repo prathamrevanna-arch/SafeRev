@@ -126,8 +126,8 @@ def _build_messages(
         "Allowed actions: move_element (dx, dy), rotate_element (angle_deg), "
         "remove_element (only if movable=true), "
         "flag_for_manual_redesign. "
-        "Schema: {\"action\": str, \"element_id\": str, \"dx\": float|null, "
-        "\"dy\": float|null, \"angle_deg\": float|null, \"reason\": str}."
+        'Schema: {"action": str, "element_id": str, "dx": float|null, '
+        '"dy": float|null, "angle_deg": float|null, "reason": str}.'
     )
     user_payload = context.model_dump(mode="json")
     messages = [
@@ -148,9 +148,9 @@ def _build_messages(
                 "content": (
                     "The deterministic validator rejected that prior attempt: "
                     f"{validation_feedback}. Return a different valid proposal. "
-                "Keep the complete resulting geometry inside the layout bounds and fully inside exactly one room or corridor. "
-                "It must not intersect any other wall, door, exit, furniture, equipment, or exit route. "
-                "Use the supplied room/corridor polygons to calculate a destination that contains the entire item, with clearance from its boundary; do not put the item outside all spaces or straddling a boundary. "
+                    "Keep the complete resulting geometry inside the layout bounds and fully inside exactly one room or corridor. "
+                    "It must not intersect any other wall, door, exit, furniture, equipment, or exit route. "
+                    "Use the supplied room/corridor polygons to calculate a destination that contains the entire item, with clearance from its boundary; do not put the item outside all spaces or straddling a boundary. "
                     "Do not repeat the rejected output. If no safe automatic change fits, "
                     "use flag_for_manual_redesign. Return only ProposalAction JSON."
                 ),
@@ -169,7 +169,7 @@ class AgnesClient:
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         jitter_fn: Callable[[float, float], float] = random.uniform,
-        confirmed_free_quota: bool = True,
+        confirmed_free_quota: bool = False,
     ) -> None:
         if api_key is None:
             repo_root = Path(__file__).resolve().parents[3]
@@ -198,6 +198,8 @@ class AgnesClient:
         self._http_client = http_client
         self._sleep = sleep_fn
         self._jitter = jitter_fn
+        self.deadline = float("inf")
+        self.last_usage = {}
         self._confirmed_free_quota = confirmed_free_quota
 
     def _post_with_transient_retries(
@@ -220,7 +222,14 @@ class AgnesClient:
         retries_used = 0
         for attempt in range(MAX_TRANSIENT_RETRIES + 1):
             try:
-                response = client.post(url, headers=headers, json=payload)
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    raise AgnesTransientError(
+                        "Review deadline exceeded", transient_retries=retries_used
+                    )
+                response = client.post(
+                    url, headers=headers, json=payload, timeout=min(remaining, 12)
+                )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 if attempt >= MAX_TRANSIENT_RETRIES:
                     raise AgnesTransientError(
@@ -230,7 +239,7 @@ class AgnesClient:
                     ) from exc
                 delay = BACKOFF_BASE_SECONDS[attempt] + self._jitter(0.0, 0.25)
                 retries_used += 1
-                self._sleep(delay)
+                self._sleep(min(delay, max(0, self.deadline - time.monotonic())))
                 continue
 
             status = response.status_code
@@ -254,7 +263,7 @@ class AgnesClient:
                     )
                 delay = BACKOFF_BASE_SECONDS[attempt] + self._jitter(0.0, 0.25)
                 retries_used += 1
-                self._sleep(delay)
+                self._sleep(min(delay, max(0, self.deadline - time.monotonic())))
                 continue
             if status >= 400:
                 summary = _redact_secret(response.text[:200], self._api_key)
@@ -263,7 +272,17 @@ class AgnesClient:
                     transient_retries=retries_used,
                 )
 
-            return response.json(), retries_used
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise AgnesResponseError(
+                    "Invalid JSON from Agnes", transient_retries=retries_used
+                ) from exc
+            if not isinstance(data, dict):
+                raise AgnesResponseError(
+                    "Invalid response envelope", transient_retries=retries_used
+                )
+            return data, retries_used
 
         raise AgnesTransientError(
             "Agnes transient retry loop exhausted.",
@@ -288,6 +307,7 @@ class AgnesClient:
                 "AGNES_API_KEY is not configured; cannot call Agnes 3.0 Flash."
             )
 
+        self.last_usage = {}
         messages = _build_messages(context, rejected_proposal, validation_feedback)
         owns_client = self._http_client is None
         client = self._http_client or httpx.Client(timeout=30.0)
@@ -300,7 +320,26 @@ class AgnesClient:
             if owns_client:
                 client.close()
 
+        raw = data.get("usage")
+        self.last_usage = (
+            {
+                k: int(n)
+                for k, n in raw.items()
+                if isinstance(n, (int, float)) and math.isfinite(n)
+            }
+            if isinstance(raw, dict)
+            else {}
+        )
         choices = data.get("choices") or []
+        if (
+            not isinstance(choices, list)
+            or not choices
+            or not isinstance(choices[0], dict)
+            or not isinstance(choices[0].get("message", {}), dict)
+        ):
+            raise AgnesResponseError(
+                "Agnes response missing choices[0].", transient_retries=retries
+            )
         if not choices:
             raise AgnesResponseError(
                 "Agnes response missing choices[0].", transient_retries=retries
@@ -309,20 +348,14 @@ class AgnesClient:
         choice = choices[0]
         finish_reason = choice.get("finish_reason")
         content = (choice.get("message") or {}).get("content") or ""
-        raw_usage = data.get("usage") or {}
-        usage = {
-            k: int(v)
-            for k, v in raw_usage.items()
-            if isinstance(v, (int, float))
-        }
-
+        usage = self.last_usage
         if finish_reason == "length":
             raise AgnesResponseError(
                 f"Agnes response truncated at max_tokens={INITIAL_MAX_TOKENS}.",
                 transient_retries=retries,
             )
 
-        if not content.strip():
+        if not isinstance(content, str) or not content.strip():
             raise AgnesResponseError(
                 "Agnes response content was empty.", transient_retries=retries
             )

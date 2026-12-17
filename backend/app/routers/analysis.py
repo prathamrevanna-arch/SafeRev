@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import nullcontext
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from backend.app.access import require_project
 from backend.app.db import connect
 from backend.app.engine.diff import compare_revisions
 from backend.app.engine.geometry import GeometryValidationError
@@ -46,7 +48,9 @@ class AnalysisRunRequest(BaseModel):
 
 def _project(project_id: str):
     with connect() as db:
-        row = db.execute("SELECT * FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        row = db.execute(
+            "SELECT * FROM projects WHERE project_id=?", (project_id,)
+        ).fetchone()
     if row is None:
         raise HTTPException(404, "Project not found")
     return row
@@ -110,6 +114,7 @@ def _execute_and_persist_assessment(
     profile: ProfileVersion,
     *,
     allow_engine_fallback: bool = True,
+    connection=None,
 ) -> dict:
     status = "COMPLETE"
     warnings = list(layout.warnings)
@@ -172,7 +177,9 @@ def _execute_and_persist_assessment(
     persisted_findings: list[RuleFinding] = []
     persisted_evals: list[RuleEvaluation] = []
     for ev in assessment.rule_evaluations:
-        ev_findings = [f.model_copy(update={"finding_id": uuid.uuid4()}) for f in ev.findings]
+        ev_findings = [
+            f.model_copy(update={"finding_id": uuid.uuid4()}) for f in ev.findings
+        ]
         persisted_findings.extend(ev_findings)
         persisted_evals.append(ev.model_copy(update={"findings": ev_findings}))
 
@@ -187,7 +194,7 @@ def _execute_and_persist_assessment(
     )
 
     run_id = str(uuid.uuid4())
-    with connect() as db:
+    with nullcontext(connection) if connection is not None else connect() as db:
         db.execute(
             "UPDATE projects SET profile_version_id=?, rule_config_json=? WHERE project_id=?",
             (
@@ -247,18 +254,29 @@ def compare_project(project_id: str, payload: CompareRequest | None = None):
     try:
         layout_a = _version(project_id, request.layout_a_version_id, "A")
         layout_b = _version(project_id, request.layout_b_version_id, "B")
-        diff = compare_revisions(layout_a, layout_b)
+
     except (GeometryValidationError, ValueError) as exc:
         raise HTTPException(422, f"Could not compare layouts: {exc}") from exc
     profile_version_id = request.profile_version_id or project["profile_version_id"]
     if not profile_version_id:
-        raise HTTPException(422, "A profile_version_id is required for a full revision review")
-    if project["profile_version_id"] and project["profile_version_id"] != profile_version_id:
+        raise HTTPException(
+            422, "A profile_version_id is required for a full revision review"
+        )
+    if (
+        project["profile_version_id"]
+        and project["profile_version_id"] != profile_version_id
+    ):
         raise HTTPException(
             422,
             f"Requested profile_version_id '{profile_version_id}' does not match the project's selected profile.",
         )
     profile = _resolve_profile(profile_version_id)
+    try:
+        diff = compare_revisions(
+            layout_a, layout_b, profile.geometry_config.revision_diff_epsilon_m
+        )
+    except (GeometryValidationError, ValueError) as exc:
+        raise HTTPException(422, f"Could not compare layouts: {exc}") from exc
     impact_trace = build_revision_impact_trace(layout_a, layout_b, diff, profile)
     # The impact trace explains scope; it never skips rules. Run and persist the
     # complete enabled assessment for the proposed/current plan.
@@ -281,6 +299,7 @@ def compare_project(project_id: str, payload: CompareRequest | None = None):
         **diff.model_dump(mode="json"),
         "impact_trace": impact_trace.model_dump(mode="json"),
         "assessment": assessment,
+        "baseline": assess_layout(layout_a, profile).model_dump(mode="json"),
     }
 
 
@@ -288,9 +307,13 @@ def compare_project(project_id: str, payload: CompareRequest | None = None):
 def compare_layout_versions(payload: CompareRequest):
     """Canonical comparison route; project-scoped route remains for compatibility."""
     if not payload.layout_a_version_id or not payload.layout_b_version_id:
-        raise HTTPException(422, "layout_a_version_id and layout_b_version_id are required")
+        raise HTTPException(
+            422, "layout_a_version_id and layout_b_version_id are required"
+        )
     if not payload.profile_version_id:
-        raise HTTPException(422, "profile_version_id is required for a full revision review")
+        raise HTTPException(
+            422, "profile_version_id is required for a full revision review"
+        )
     with connect() as db:
         rows = db.execute(
             "SELECT layout_version_id, project_id FROM layout_versions WHERE layout_version_id IN (?, ?)",
@@ -302,6 +325,7 @@ def compare_layout_versions(payload: CompareRequest):
     if len(project_ids) != 1:
         raise HTTPException(422, "Both layout versions must belong to the same project")
     project_id = next(iter(project_ids))
+    require_project(project_id)
     return compare_project(project_id, payload)
 
 
@@ -340,28 +364,40 @@ def run_layout_analysis(layout_version_id: str, payload: AnalysisRunRequest):
 
 
 @router.get("/projects/{project_id}/findings")
-def get_findings(project_id: str, layout_version_id: str | None = None):
+def get_findings(
+    project_id: str, layout_version_id: str | None = None, run_id: str | None = None
+):
     _project(project_id)
-    if layout_version_id:
-        with connect() as db:
-            exists = db.execute(
+    with connect() as db:
+        if (
+            layout_version_id
+            and not db.execute(
                 "SELECT 1 FROM layout_versions WHERE project_id=? AND layout_version_id=?",
                 (project_id, layout_version_id),
             ).fetchone()
-        if exists is None:
+        ):
             raise HTTPException(404, "Saved layout version not found in this project")
+        run = db.execute(
+            """SELECT run_id,assessment_json FROM analysis_runs WHERE project_id=?
+            AND (? IS NULL OR layout_version_id=?) AND (? IS NULL OR run_id=?) ORDER BY rowid DESC LIMIT 1""",
+            (project_id, layout_version_id, layout_version_id, run_id, run_id),
+        ).fetchone()
+        if run_id and not run:
+            raise HTTPException(404, "Assessment not found")
+        return {
+            "project_id": project_id,
+            "run_id": run[0] if run else None,
+            "findings": json.loads(run[1])["findings"] if run else [],
+        }
+
+
+@router.get("/projects/{project_id}/history")
+def history(project_id: str, offset: int = 0):
     with connect() as db:
-        if layout_version_id:
-            rows = db.execute(
-                "SELECT finding_json FROM rule_findings WHERE project_id=? AND layout_version_id=? ORDER BY created_at,rowid",
-                (project_id, layout_version_id),
-            ).fetchall()
-        else:
-            rows = db.execute(
-                "SELECT finding_json FROM rule_findings WHERE project_id=? ORDER BY created_at,rowid",
-                (project_id,),
-            ).fetchall()
-    return {
-        "project_id": project_id,
-        "findings": [json.loads(row["finding_json"]) for row in rows],
-    }
+        return [
+            dict(row)
+            for row in db.execute(
+                "SELECT run_id,layout_version_id,profile_version_id,outcome,created_at FROM analysis_runs WHERE project_id=? ORDER BY rowid DESC LIMIT 50 OFFSET ?",
+                (project_id, max(offset, 0)),
+            )
+        ]

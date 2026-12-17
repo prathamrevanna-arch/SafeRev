@@ -11,6 +11,7 @@ from shapely.geometry.base import BaseGeometry
 from backend.app.engine.geometry import (
     GeometryValidationError,
     from_shapely,
+    physical_shape,
     to_shapely,
     validate_geometry,
 )
@@ -68,7 +69,7 @@ def _validate_movable_candidate(
         for element in layout.elements
         if element.id != target_id
         and element.type in _COLLISION_TYPES
-        and to_shapely(element.geometry).intersects(candidate)
+        and physical_shape(element).intersects(candidate)
     )
     if collisions:
         return "Candidate geometry overlaps another plan element: " + ", ".join(collisions)
@@ -142,7 +143,7 @@ def apply_proposal(
         elif action.action == "remove_element":
             if err := _has_extra_params(action, set()):
                 return ApplyResult(valid=False, error=err)
-            if target.properties.movable is not True:
+            if target.type not in _MOVABLE_PLAN_TYPES or target.properties.movable is not True:
                 return ApplyResult(
                     valid=False,
                     error=f"Element '{target.id}' is not movable and cannot be removed",

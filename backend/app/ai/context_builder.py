@@ -20,7 +20,7 @@ from backend.app.models.verification import ProposalAction, VerificationStatus
 CONTEXT_RADIUS_M = 5.0
 MAX_PRIOR_ATTEMPTS = 3
 _CONTEXT_ELEMENT_TYPES = frozenset(
-    {"exit_route", "corridor", "door", "exit", "furniture", "equipment"}
+    {"room", "wall", "exit_route", "corridor", "door", "exit", "furniture", "equipment"}
 )
 
 

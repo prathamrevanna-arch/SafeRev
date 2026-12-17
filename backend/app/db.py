@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("FIREPLAN_DB_PATH", "fireplan.sqlite3"))
 
 
+@contextmanager
 def connect():
-    db = sqlite3.connect(DB_PATH)
+    db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
-    return db
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def init_db():
@@ -28,6 +34,15 @@ def init_db():
         CREATE TABLE IF NOT EXISTS rule_evaluations(evaluation_id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES analysis_runs(run_id),rule_id TEXT NOT NULL,status TEXT NOT NULL,evaluation_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS agnes_runs(run_id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(project_id),layout_version_id TEXT NOT NULL REFERENCES layout_versions(layout_version_id),profile_version_id TEXT NOT NULL,target_finding_key TEXT NOT NULL,objective TEXT NOT NULL,best_verification_id TEXT REFERENCES verifications(verification_id),total_transport_retries INTEGER NOT NULL DEFAULT 0,model TEXT,usage_json TEXT NOT NULL DEFAULT '{}',cost_status TEXT,stop_reason TEXT,response_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS agnes_run_attempts(attempt_id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES agnes_runs(run_id),attempt_number INTEGER NOT NULL,status TEXT NOT NULL,proposal_id TEXT REFERENCES proposals(proposal_id),verification_id TEXT REFERENCES verifications(verification_id),proposal_json TEXT,feedback TEXT,transport_retries INTEGER NOT NULL DEFAULT 0,after_assessment_json TEXT,verification_json TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(run_id, attempt_number));
+        """)
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS owners(project_id TEXT PRIMARY KEY REFERENCES projects(project_id), identity TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS owner_index ON owners(identity);
+        CREATE TABLE IF NOT EXISTS quotas(bucket TEXT, window INTEGER, calls INTEGER, PRIMARY KEY(bucket,window));
+        CREATE TABLE IF NOT EXISTS candidates(verification_id TEXT PRIMARY KEY REFERENCES verifications(verification_id), parent_id TEXT REFERENCES layout_versions(layout_version_id), child_id TEXT UNIQUE, adopted_id TEXT REFERENCES layout_versions(layout_version_id), engine TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS version_order ON layout_versions(project_id,version_label);
+        CREATE INDEX IF NOT EXISTS runs_order ON analysis_runs(project_id,layout_version_id);
+        CREATE INDEX IF NOT EXISTS decision_order ON approvals(verification_id);
         """)
         project_columns = {
             row["name"] for row in db.execute("PRAGMA table_info(projects)")
@@ -68,4 +83,3 @@ def init_db():
                     "UPDATE proposals SET iteration = ? WHERE proposal_id = ?",
                     (next_iteration, row["proposal_id"]),
                 )
-

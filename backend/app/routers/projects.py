@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
+from backend.app.access import identity
 from backend.app.db import connect
 from backend.app.engine.geometry import GeometryValidationError, validate_geometry
 from backend.app.engine.profiles import get_demo_profile, list_demo_profiles
@@ -66,7 +67,9 @@ class DxfImportRequest(BaseModel):
 
     @field_validator("layer_map")
     @classmethod
-    def layer_names_are_nonempty(cls, value: dict[str, ElementType]) -> dict[str, ElementType]:
+    def layer_names_are_nonempty(
+        cls, value: dict[str, ElementType]
+    ) -> dict[str, ElementType]:
         if any(not name.strip() for name in value):
             raise ValueError("layer_map keys must be non-empty DXF layer names")
         return value
@@ -82,7 +85,9 @@ def get_demo_scenarios() -> list[DemoScenario]:
     try:
         return list_demo_scenarios()
     except Exception as exc:
-        raise HTTPException(500, detail=f"Failed to load demo scenarios: {exc}") from exc
+        raise HTTPException(
+            500, detail=f"Failed to load demo scenarios: {exc}"
+        ) from exc
 
 
 @router.get("/demo/scenarios/{scenario_id}", response_model=DemoScenarioDetail)
@@ -97,7 +102,7 @@ def get_demo_scenario_detail(scenario_id: str) -> DemoScenarioDetail:
 
 
 @router.get("/projects")
-def list_projects():
+def list_projects(offset: int = 0, limit: int = 50):
     """Return saved projects with their most recently saved A and B plan IDs."""
     with connect() as db:
         rows = db.execute(
@@ -121,9 +126,10 @@ def list_projects():
                     ORDER BY lv.created_at DESC, lv.rowid DESC
                     LIMIT 1
                 ) AS layout_b_version_id
-            FROM projects AS p
-            ORDER BY p.created_at DESC, p.project_id DESC
-            """
+            FROM projects AS p JOIN owners o USING(project_id) WHERE o.identity=?
+            ORDER BY p.created_at DESC, p.rowid DESC LIMIT ? OFFSET ?
+            """,
+            (identity.get(), max(1, min(limit, 100)), max(0, offset)),
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -146,6 +152,7 @@ def create_project(payload: ProjectCreate):
             "INSERT INTO projects(project_id,name,rule_config_json,profile_version_id) VALUES(?,?,?,?)",
             (pid, payload.name, rule_config_json, payload.profile_version_id),
         )
+        db.execute("INSERT INTO owners VALUES(?,?)", (pid, identity.get()))
     return {
         "project_id": pid,
         "name": payload.name,
@@ -164,7 +171,7 @@ def get_project(project_id: str):
         if p is None:
             raise HTTPException(404, "Project not found")
         versions = db.execute(
-            "SELECT version_label,layout_version_id FROM layout_versions WHERE project_id=?",
+            "SELECT version_label,layout_version_id FROM layout_versions WHERE project_id=? ORDER BY rowid",
             (project_id,),
         ).fetchall()
     latest = {row["version_label"]: row["layout_version_id"] for row in versions}
@@ -193,7 +200,7 @@ def list_layouts(project_id: str):
             raise HTTPException(404, "Project not found")
         rows = db.execute(
             """
-            SELECT layout_version_id, version_label, layout_json, created_at
+            SELECT layout_version_id, version_label, layout_json, created_at, (SELECT parent_id FROM candidates WHERE adopted_id=layout_version_id) parent_id
             FROM layout_versions
             WHERE project_id=?
             ORDER BY created_at ASC, rowid ASC
@@ -211,6 +218,7 @@ def list_layouts(project_id: str):
                 "warnings": warnings,
                 "created_at": row["created_at"],
                 "layout": document,
+                "parent_id": row["parent_id"],
             }
         )
     return {"project_id": project_id, "layouts": layouts}
@@ -257,7 +265,6 @@ def upload_layout(project_id: str, payload: LayoutUpload):
     }
 
 
-# Deferred post-demo: DXF inspection/import routes are excluded from the demo UI.
 @router.post("/projects/{project_id}/layouts/dxf/inspect")
 def inspect_dxf_upload(project_id: str, file: Annotated[UploadFile, File()]):
     get_project(project_id)
@@ -269,7 +276,9 @@ def inspect_dxf_upload(project_id: str, file: Annotated[UploadFile, File()]):
         # spooled to disk/memory, so a synchronous read avoids blocking the event loop.
         content = file.file.read(MAX_DXF_BYTES + 1)
         if len(content) > MAX_DXF_BYTES:
-            raise HTTPException(413, f"DXF uploads are limited to {MAX_DXF_BYTES // (1024 * 1024)} MiB.")
+            raise HTTPException(
+                413, f"DXF uploads are limited to {MAX_DXF_BYTES // (1024 * 1024)} MiB."
+            )
         temp_file_id, inspection, expires_at = stage_dxf(project_id, filename, content)
     except DxfImportError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
@@ -303,7 +312,9 @@ def import_dxf_upload(project_id: str, payload: DxfImportRequest):
     except DxfImportError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     except (GeometryValidationError, ValueError) as exc:
-        raise HTTPException(422, detail=f"Imported DXF geometry is invalid: {exc}") from exc
+        raise HTTPException(
+            422, detail=f"Imported DXF geometry is invalid: {exc}"
+        ) from exc
 
     try:
         with connect() as connection:
@@ -327,4 +338,3 @@ def import_dxf_upload(project_id: str, payload: DxfImportRequest):
         "layout": normalized.model_dump(mode="json"),
         "warnings": all_warnings,
     }
-

@@ -12,6 +12,7 @@ from shapely.ops import nearest_points, unary_union
 
 from backend.app.engine.geometry import (
     GeometryValidationError,
+    physical_shape,
     to_shapely,
     validate_geometry,
 )
@@ -98,6 +99,12 @@ def _aggregate_status(
     return "PASS"
 
 
+def _barriers(layout):
+    return _obstacles(layout) + [
+        (e, physical_shape(e)) for e in layout.elements if e.type == "wall"
+    ]
+
+
 def _obstacles(layout: LayoutDocument) -> list[tuple[LayoutElement, BaseGeometry]]:
     return [
         (e, to_shapely(e.geometry))
@@ -118,7 +125,10 @@ def _evaluate_r01(layout: LayoutDocument, config: RuleConfig) -> RuleEvaluation:
             subject_results=[],
         )
 
-    if layout.source_units == "UNKNOWN" or layout.unit_resolution_status == "UNRESOLVED":
+    if (
+        layout.source_units == "UNKNOWN"
+        and layout.unit_resolution_status != "CONFIRMED_IN_PREFLIGHT"
+    ) or layout.unit_resolution_status == "UNRESOLVED":
         f = _finding(
             layout,
             "UNITS_VALIDATION:UNRESOLVED_SOURCE_UNITS",
@@ -155,10 +165,7 @@ def _evaluate_r01(layout: LayoutDocument, config: RuleConfig) -> RuleEvaluation:
     scale_invalid = (
         not math.isfinite(scale)
         or scale <= 0
-        or (
-            expected_scale is not None
-            and scale != expected_scale
-        )
+        or (expected_scale is not None and scale != expected_scale)
     )
     if scale_invalid:
         findings.append(
@@ -363,10 +370,14 @@ def _corridor_spine(element: LayoutElement, geom: BaseGeometry) -> LineString:
     if raw:
         return LineString(raw)
     if not isinstance(geom, Polygon) or not geom.equals(geom.convex_hull):
-        raise GeometryValidationError("Corridor shape needs an explicit spine to measure clearance.")
+        raise GeometryValidationError(
+            "Corridor shape needs an explicit spine to measure clearance."
+        )
     mrr = geom.minimum_rotated_rectangle
     if mrr.area <= 0 or abs(geom.area - mrr.area) > 0.01 * mrr.area:
-        raise GeometryValidationError("Corridor shape needs an explicit spine to measure clearance.")
+        raise GeometryValidationError(
+            "Corridor shape needs an explicit spine to measure clearance."
+        )
     rect = list(mrr.exterior.coords)[:4]
     edges = [(Point(rect[i]).distance(Point(rect[(i + 1) % 4])), i) for i in range(4)]
     long_i = max(edges)[1]
@@ -378,11 +389,16 @@ def _corridor_spine(element: LayoutElement, geom: BaseGeometry) -> LineString:
     minx, miny, maxx, maxy = geom.bounds
     span = math.hypot(maxx - minx, maxy - miny) + 1.0
     axis_line = LineString(
-        [(center.x - ux * span, center.y - uy * span), (center.x + ux * span, center.y + uy * span)]
+        [
+            (center.x - ux * span, center.y - uy * span),
+            (center.x + ux * span, center.y + uy * span),
+        ]
     )
     parts = _line_parts(geom.intersection(axis_line))
     if not parts:
-        raise GeometryValidationError("Corridor shape needs an explicit spine to measure clearance.")
+        raise GeometryValidationError(
+            "Corridor shape needs an explicit spine to measure clearance."
+        )
     return max(parts, key=lambda seg: seg.length)
 
 
@@ -403,7 +419,9 @@ def _validate_corridor_spine_coverage(
 
     coords = list(spine.coords)
     if len(coords) < 2:
-        raise GeometryValidationError("Explicit corridor spine must contain at least two points.")
+        raise GeometryValidationError(
+            "Explicit corridor spine must contain at least two points."
+        )
 
     if not spine.is_closed:
         start_dist = geom.boundary.distance(Point(coords[0]))
@@ -473,7 +491,10 @@ def _validate_corridor_spine_coverage(
                     if not geom.covers(q):
                         break
                     ax = LineString(
-                        [(q.x - dx * span, q.y - dy * span), (q.x + dx * span, q.y + dy * span)]
+                        [
+                            (q.x - dx * span, q.y - dy * span),
+                            (q.x + dx * span, q.y + dy * span),
+                        ]
                     )
                     ax_parts = _line_parts(ax.intersection(geom))
                     if not ax_parts:
@@ -530,8 +551,12 @@ def _validate_corridor_spine_coverage(
             continue
         prev_out = prev_end[0] if cross > 0 else prev_end[1]
         next_out = next_start[0] if cross > 0 else next_start[1]
-        outer_corner = Point(prev_out[0] + next_out[0] - b.x, prev_out[1] + next_out[1] - b.y)
-        miter = Polygon([b, Point(prev_out), outer_corner, Point(next_out), b]).buffer(0)
+        outer_corner = Point(
+            prev_out[0] + next_out[0] - b.x, prev_out[1] + next_out[1] - b.y
+        )
+        miter = Polygon([b, Point(prev_out), outer_corner, Point(next_out), b]).buffer(
+            0
+        )
         if miter.is_valid and miter.area > 0:
             covered.append(miter.intersection(geom))
 
@@ -555,7 +580,10 @@ def _sample_distances(
     projected_geoms: Iterable[BaseGeometry] = (),
 ) -> list[float]:
     length = spine.length
-    if not math.isfinite(length) or length <= 2.0 * junction_exclusion_radius_m + precision_m:
+    if (
+        not math.isfinite(length)
+        or length <= 2.0 * junction_exclusion_radius_m + precision_m
+    ):
         return []
 
     start = junction_exclusion_radius_m
@@ -652,8 +680,10 @@ def _evaluate_r04(
 
     min_width = config.min_corridor_clearance_m
     critical_width = min_width * config.critical_width_ratio
-    obstacles = _obstacles(layout)
-    corridors = [(e, to_shapely(e.geometry)) for e in layout.elements if e.type == "corridor"]
+    obstacles = _barriers(layout)
+    corridors = [
+        (e, to_shapely(e.geometry)) for e in layout.elements if e.type == "corridor"
+    ]
     if not corridors:
         return RuleEvaluation(
             rule_id="R04",
@@ -756,9 +786,7 @@ def _evaluate_r04(
         samples = [spine.interpolate(d) for d in sample_dists]
         values = [
             (
-                _transect_width(
-                    spine, d, geom, navigable, geometry_config.precision_m
-                ),
+                _transect_width(spine, d, geom, navigable, geometry_config.precision_m),
                 p,
             )
             for d, p in zip(sample_dists, samples, strict=True)
@@ -793,6 +821,18 @@ def _evaluate_r04(
 
         width, point = min(values, key=lambda item: (item[0], item[1].x, item[1].y))
         status = "PASS" if width >= min_width else "FAIL"
+        # A different disconnected strip at every station is not one usable route.
+        if status == "PASS" and blockers:
+            parts = _poly_parts(navigable)
+            if len(parts) > 1 and not any(
+                all(
+                    _transect_width(spine, d, geom, part, geometry_config.precision_m)
+                    >= min_width
+                    for d in sample_dists
+                )
+                for part in parts
+            ):
+                status = "INDETERMINATE"
         severity = (
             "info"
             if status == "PASS"
@@ -800,7 +840,8 @@ def _evaluate_r04(
         )
         affected = [corridor.id, *[e.id for e, _ in intersecting_obstacles]]
         pinch_geom = GeometrySpec(
-            kind="point", coordinates=[round(float(point.x), 4), round(float(point.y), 4)]
+            kind="point",
+            coordinates=[round(float(point.x), 4), round(float(point.y), 4)],
         )
         f = _finding(
             layout,
@@ -810,7 +851,9 @@ def _evaluate_r04(
             affected,
             width,
             min_width,
-            f"Minimum sampled navigable corridor width is {width:.3f} m; required {min_width:.3f} m.",
+            "No single connected region meets the sampled width throughout. Review the route."
+            if status == "INDETERMINATE"
+            else f"Minimum sampled navigable corridor width is {width:.3f} m; required {min_width:.3f} m.",
             pinch=(point.x, point.y),
             severity=severity,
             evidence_geometry=[
@@ -862,7 +905,11 @@ def _evaluate_r07(layout: LayoutDocument, config: RuleConfig) -> RuleEvaluation:
         )
 
     routes = sorted(
-        [(e, to_shapely(e.geometry)) for e in layout.elements if e.type == "exit_route"],
+        [
+            (e, to_shapely(e.geometry))
+            for e in layout.elements
+            if e.type == "exit_route"
+        ],
         key=lambda pair: pair[0].id,
     )
     if not routes:
@@ -904,65 +951,76 @@ def _evaluate_r07(layout: LayoutDocument, config: RuleConfig) -> RuleEvaluation:
             )
             continue
 
-        # Blueprint §19.10: associate each obstacle with nearest route/exit; tie-break by lowest stable ID.
-        nearest_route, nearest_geom = min(
+        # Retain the nearest association for a clear object and report every blocked pair.
+        ordered = sorted(
             routes,
-            key=lambda pair: (round(float(pair[1].distance(obstacle_geom)), 9), pair[0].id),
+            key=lambda pair: (
+                round(float(pair[1].distance(obstacle_geom)), 9),
+                pair[0].id,
+            ),
         )
-        distance = float(nearest_geom.distance(obstacle_geom))
-        status = "FAIL" if distance <= buffer_m else "PASS"
-        severity = "critical" if status == "FAIL" else "info"
-        key = f"EXIT_OBSTRUCTION:{nearest_route.id}:{obstacle.id}"
-
-        pinch: tuple[float, float] | None = None
-        if status == "FAIL":
-            if distance == 0.0:
-                overlap = nearest_geom.intersection(obstacle_geom)
-                pt = overlap.centroid if not overlap.is_empty else nearest_geom.centroid
-            else:
-                pt, _ = nearest_points(nearest_geom, obstacle_geom)
-            pinch = (round(float(pt.x), 4), round(float(pt.y), 4))
-
-        p_route, p_obs = nearest_points(nearest_geom, obstacle_geom)
-        ev_geom = [
-            FindingEvidenceGeometry(
-                role="clearance_segment",
-                geometry=GeometrySpec(
-                    kind="linestring",
-                    coordinates=[
-                        [round(float(p_route.x), 4), round(float(p_route.y), 4)],
-                        [round(float(p_obs.x), 4), round(float(p_obs.y), 4)],
-                    ],
-                ),
-                element_ids=[nearest_route.id, obstacle.id],
-            )
+        blocked = [
+            pair for pair in ordered if pair[1].distance(obstacle_geom) <= buffer_m
         ]
-        f = _finding(
-            layout,
-            key,
-            "EXIT_OBSTRUCTION",
-            status,
-            [nearest_route.id, obstacle.id],
-            distance,
-            buffer_m,
-            f"Obstacle is {distance:.3f} m from {nearest_route.type} {nearest_route.id}; required clearance is greater than {buffer_m:.3f} m.",
-            pinch=pinch,
-            severity=severity,
-            evidence_geometry=ev_geom,
-            evidence_metrics={
-                "selected_route_id": nearest_route.id,
-                "distance_m": round(distance, 4),
-                "buffer_m": buffer_m,
-            },
-        )
-        findings.append(f)
-        subjects.append(
-            RuleSubjectResult(
-                subject_id=f"{nearest_route.id}:{obstacle.id}",
-                status=status,
-                finding_keys=[key],
+        for nearest_route, nearest_geom in blocked or ordered[:1]:
+            distance = float(nearest_geom.distance(obstacle_geom))
+            status = "FAIL" if distance <= buffer_m else "PASS"
+            severity = "critical" if status == "FAIL" else "info"
+            key = f"EXIT_OBSTRUCTION:{nearest_route.id}:{obstacle.id}"
+
+            pinch: tuple[float, float] | None = None
+            if status == "FAIL":
+                if distance == 0.0:
+                    overlap = nearest_geom.intersection(obstacle_geom)
+                    pt = (
+                        overlap.centroid
+                        if not overlap.is_empty
+                        else nearest_geom.centroid
+                    )
+                else:
+                    pt, _ = nearest_points(nearest_geom, obstacle_geom)
+                pinch = (round(float(pt.x), 4), round(float(pt.y), 4))
+
+            p_route, p_obs = nearest_points(nearest_geom, obstacle_geom)
+            ev_geom = [
+                FindingEvidenceGeometry(
+                    role="clearance_segment",
+                    geometry=GeometrySpec(
+                        kind="linestring",
+                        coordinates=[
+                            [round(float(p_route.x), 4), round(float(p_route.y), 4)],
+                            [round(float(p_obs.x), 4), round(float(p_obs.y), 4)],
+                        ],
+                    ),
+                    element_ids=[nearest_route.id, obstacle.id],
+                )
+            ]
+            f = _finding(
+                layout,
+                key,
+                "EXIT_OBSTRUCTION",
+                status,
+                [nearest_route.id, obstacle.id],
+                distance,
+                buffer_m,
+                f"Obstacle is {distance:.3f} m from {nearest_route.type} {nearest_route.id}; required clearance is greater than {buffer_m:.3f} m.",
+                pinch=pinch,
+                severity=severity,
+                evidence_geometry=ev_geom,
+                evidence_metrics={
+                    "selected_route_id": nearest_route.id,
+                    "distance_m": round(distance, 4),
+                    "buffer_m": buffer_m,
+                },
             )
-        )
+            findings.append(f)
+            subjects.append(
+                RuleSubjectResult(
+                    subject_id=f"{nearest_route.id}:{obstacle.id}",
+                    status=status,
+                    finding_keys=[key],
+                )
+            )
 
     return RuleEvaluation(
         rule_id="R07",
@@ -990,7 +1048,7 @@ def _evaluate_r03(
         )
 
     exits = [e for e in layout.elements if e.type == "exit"]
-    obstacles = [g for _, g in _obstacles(layout)]
+    obstacles = [g for _, g in _barriers(layout)]
     corridor_parts: dict[str, list[tuple[str, BaseGeometry]]] = {}
     for c in (e for e in layout.elements if e.type == "corridor"):
         base = to_shapely(c.geometry)
@@ -999,9 +1057,13 @@ def _evaluate_r03(
             if any(g.intersects(base) for g in obstacles)
             else base
         )
-        geoms = [free] if free.geom_type == "Polygon" else list(getattr(free, "geoms", []))
+        geoms = (
+            [free] if free.geom_type == "Polygon" else list(getattr(free, "geoms", []))
+        )
         geoms = [
-            g for g in geoms if g.geom_type == "Polygon" and not g.is_empty and g.area > 1e-9
+            g
+            for g in geoms
+            if g.geom_type == "Polygon" and not g.is_empty and g.area > 1e-9
         ]
         geoms.sort(key=lambda g: (g.bounds, -g.area, g.centroid.x, g.centroid.y))
         corridor_parts[c.id] = [
@@ -1050,7 +1112,20 @@ def _evaluate_r03(
     for room in rooms:
         reachable = any(nx.has_path(graph, room.id, exit_id) for exit_id in exit_nodes)
         status = "PASS" if reachable else ("FAIL" if exit_nodes else "INDETERMINATE")
-        severity = "info" if reachable else ("critical" if exit_nodes else "warning")
+        incomplete = any(
+            not d.properties.connects
+            or {
+                next((e.type for e in layout.elements if e.id == ref), None)
+                for ref in d.properties.connects
+            }
+            != {"corridor", "room"}
+            for d in doors
+        )
+        if incomplete and not reachable:
+            status = "INDETERMINATE"
+        severity = (
+            "info" if reachable else ("critical" if status == "FAIL" else "warning")
+        )
         key = f"EXIT_REACHABILITY:{room.id}"
         f = _finding(
             layout,
@@ -1063,7 +1138,9 @@ def _evaluate_r03(
             "Room has a connected path to an exit."
             if reachable
             else (
-                "No connected path from this occupiable room to any exit."
+                "Door mapping is incomplete or unsupported."
+                if incomplete
+                else "No connected path from this occupiable room to any exit."
                 if exit_nodes
                 else "Layout contains no exit geometry."
             ),
@@ -1102,7 +1179,9 @@ def _derive_outcome(
         return "INVALID_INPUT_BLOCKED"
 
     for ev in evaluations:
-        if ev.rule_id in {"R03", "R07"} and any(f.status == "FAIL" for f in ev.findings):
+        if ev.rule_id in {"R03", "R07"} and any(
+            f.status == "FAIL" for f in ev.findings
+        ):
             return "CRITICAL_EGRESS_VIOLATION"
         if ev.rule_id == "R04" and any(
             f.status == "FAIL" and f.severity == "critical" for f in ev.findings
@@ -1229,19 +1308,25 @@ def run_single_rule(
 ) -> RuleEvaluation | list[RuleFinding]:
     if isinstance(config_or_profile, ProfileVersion):
         if rule_id not in config_or_profile.enabled_rule_ids:
-            raise ValueError(f"Rule '{rule_id}' is not enabled in profile '{config_or_profile.profile_version_id}'")
+            raise ValueError(
+                f"Rule '{rule_id}' is not enabled in profile '{config_or_profile.profile_version_id}'"
+            )
         _validate_enabled_rules(config_or_profile)
         checked, _ = validate_geometry(layout, config_or_profile.geometry_config)
         repaired_ids = _repaired_element_ids(layout, checked)
         if rule_id == "R01":
             return _evaluate_r01(checked, config_or_profile.rule_config)
         if rule_id == "R02":
-            return _evaluate_r02(checked, config_or_profile.geometry_config, repaired_ids)
+            return _evaluate_r02(
+                checked, config_or_profile.geometry_config, repaired_ids
+            )
         if rule_id == "R03":
             return _evaluate_r03(checked, config_or_profile.geometry_config)
         if rule_id == "R04":
             return _evaluate_r04(
-                checked, config_or_profile.rule_config, config_or_profile.geometry_config
+                checked,
+                config_or_profile.rule_config,
+                config_or_profile.geometry_config,
             )
         if rule_id == "R07":
             return _evaluate_r07(checked, config_or_profile.rule_config)

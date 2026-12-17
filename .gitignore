@@ -10,3 +10,6 @@ frontend-new/dist/
 frontend-new/coverage/
 frontend-new/tsconfig.tsbuildinfo
 
+
+frontend-new/test-results/
+frontend-new/playwright-report/

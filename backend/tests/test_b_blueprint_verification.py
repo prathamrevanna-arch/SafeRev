@@ -118,7 +118,7 @@ def test_corridor_subject_can_resolve_while_another_corridor_still_fails():
     assert result.relevant_indeterminate_keys == []
 
 
-def test_corridor_subject_can_resolve_while_another_corridor_is_indeterminate():
+def test_new_uncertainty_blocks_resolution():
     before = _two_corridor_assessment(version_id="before", corridor_a="FAIL", corridor_b="FAIL")
     after = _two_corridor_assessment(
         version_id="after", corridor_a="PASS", corridor_b="INDETERMINATE"
@@ -128,9 +128,9 @@ def test_corridor_subject_can_resolve_while_another_corridor_is_indeterminate():
         "CORRIDOR_CLEARANCE:CORR-A", before, after, "working-copy"
     )
 
-    assert result.status == "RESOLVED"
+    assert result.status == "INDETERMINATE"
     assert result.after_fail_keys == []
-    assert result.relevant_indeterminate_keys == []
+    assert result.relevant_indeterminate_keys == ["CORRIDOR_CLEARANCE:CORR-B"]
 
 
 def _scn10_layout() -> LayoutDocument:
@@ -320,3 +320,14 @@ def test_agnes_retries_from_best_safe_copy_and_rejects_early_removal(isolated_da
     xs = [point[0] for ring in moved["geometry"]["coordinates"] for point in ring]
     assert min(xs) == pytest.approx(1.5)
     assert max(xs) == pytest.approx(3.0)
+
+
+def test_worsening_existing_corridor_failure_blocks_adoption():
+    before = _two_corridor_assessment(version_id="before", corridor_a="FAIL", corridor_b="FAIL")
+    after = _two_corridor_assessment(version_id="after", corridor_a="PASS", corridor_b="FAIL")
+    before.findings[1].measured_value = 0.2
+    after.findings[1].measured_value = 0.01
+    result = evaluate_assessment_verification("CORRIDOR_CLEARANCE:CORR-A", before, after)
+    assert result.status == "REGRESSION"
+    assert result.new_fail_keys == []
+    assert result.worsened_findings[0]["after"] == 0.01
