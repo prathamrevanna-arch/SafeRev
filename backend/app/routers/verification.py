@@ -24,6 +24,7 @@ from backend.app.ai.context_builder import (
 )
 from backend.app.db import connect
 from backend.app.engine.applier import apply_proposal
+from backend.app.engine.navigation import NavigationCache
 from backend.app.engine.placement import Preferences, placements
 from backend.app.engine.profiles import get_demo_profile
 from backend.app.engine.rules import assess_layout
@@ -297,7 +298,8 @@ def run_agnes_cycle(
                 422,
                 "The curated regression example targets Corridor A's clearance finding.",
             )
-    before_assessment = assess_layout(layout, profile)
+    source_nav = NavigationCache()
+    before_assessment = assess_layout(layout, profile, navigation=source_nav)
 
     if before_assessment.outcome == "INVALID_INPUT_BLOCKED":
         initial_response = AgnesRunResponse(
@@ -408,7 +410,10 @@ def run_agnes_cycle(
                 for c in choices
             ):
                 continue
-            applied = apply_proposal(layout, proposal)
+            candidate_nav = NavigationCache()
+            applied = apply_proposal(
+                layout, proposal, source_nav=source_nav, candidate_nav=candidate_nav
+            )
             if not applied.valid or not applied.working_copy:
                 continue
             child = applied.working_copy
@@ -416,7 +421,7 @@ def run_agnes_cycle(
                 target_finding_key=target_finding.finding_key,
                 after_layout=child,
                 before_assessment=before_assessment,
-                after_assessment=assess_layout(child, profile),
+                after_assessment=assess_layout(child, profile, navigation=candidate_nav),
                 profile=profile,
             )
             check = evaluate_assessment_verification(
@@ -1189,7 +1194,8 @@ def _rank_moves(
             )
             if match is not None:
                 model = reply.model
-                note = f"Agnes recommends option {match + 1} · " + act.reason
+                choices = [choices[match], *choices[:match], *choices[match + 1 :]]
+                note = "Agnes recommends option 1 · " + act.reason
             else:
                 note = "Agnes did not select an exact checked move. Showing ranked geometric options."
         except (AgnesTerminalError, AgnesTransientError, AgnesResponseError) as exc:

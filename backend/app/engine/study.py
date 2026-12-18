@@ -6,6 +6,7 @@ from itertools import combinations, pairwise
 import networkx as nx
 import numpy as np
 import shapely as sh
+from shapely.affinity import rotate
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
@@ -157,10 +158,10 @@ def dead_ends(layout, nav):
     return max(runs, key=lambda p: LineString(p).length, default=[])
 
 
-def analyze(layout, s, propose=False, start=None):
+def analyze(layout, s, propose=False, start=None, *, nav=None):
     if len(layout.elements) > 500:
         raise ValueError("Use at most 500 elements per study.")
-    nav = Navigation(layout)
+    nav = nav or Navigation(layout)
     step = 0.5 if sum(g.area for g in nav.spaces.values()) > 300 else 0.25
     graph, groups, exits, anchor = walking(nav, step)
     targets = [n for group in groups.values() for n in group]
@@ -221,7 +222,8 @@ def analyze(layout, s, propose=False, start=None):
             "rating": rating,
             "cap": cap,
         }
-        if propose and coverage["outside"]:
+        shortage = max(0, (minimum or 0) - len(ext))
+        if propose and (coverage["outside"] or shortage):
             missed = {
                 n
                 for n, cell in zip(targets, coverage["cells"], strict=True)
@@ -265,12 +267,12 @@ def analyze(layout, s, propose=False, start=None):
                 for n in pool[:128]
             }
             result["ext"]["tested"] = len(paths)
-            for _ in range(min(12, 50 - len(ext))):
-                if not missed:
+            for _ in range(min(max(12, shortage), 50 - len(ext))):
+                if not missed and not shortage:
                     break
 
                 def score(n, remaining=missed, paths=paths):
-                    covered = remaining.intersection(paths[n])
+                    covered = (remaining or target_set).intersection(paths[n])
                     travel = [paths[n][k] for k in covered]
                     return len(covered), -max(travel, default=0), -math.fsum(travel)
 
@@ -279,16 +281,18 @@ def analyze(layout, s, propose=False, start=None):
                     break
                 lengths = paths.pop(best)
                 reached = missed.intersection(lengths)
-                if not reached:
+                if not reached and not shortage:
                     break
+                served = reached or target_set.intersection(lengths)
+                shortage = max(0, shortage - 1)
                 result["hints"].append(
                     {
                         "kind": "extinguishers",
                         "point": best[1],
                         "space": best[0][0],
                         "gain": len(reached),
-                        "areas": sorted({k[0][0] for k in reached}),
-                        "longest": max(lengths[k] for k in reached),
+                        "areas": sorted({k[0][0] for k in served}),
+                        "longest": max(lengths[k] for k in served),
                     }
                 )
                 missed -= reached
@@ -332,73 +336,154 @@ def sprinklers(layout, nav, s, step, hints):
     used = set()
     rooms = []
     names = {e.id: getattr(e.properties, "name", None) or e.id for e in layout.elements}
-    for key, g in nav.spaces.items():
-        room = g.difference(walls)
-        name = names[key]
-        if key in s.exclude:
-            used.update(i for i, p in enumerate(points) if room.contains(p))
+    active = {k: g for k, g in nav.spaces.items() if k not in s.exclude}
+    for k in s.exclude:
+        if k in nav.spaces:
+            used.update(
+                i
+                for i, p in enumerate(points)
+                if nav.spaces[k].difference(walls).contains(p)
+            )
+    # A room label is not a physical partition. Keep the original IDs for
+    # reporting and proposals, but test coverage over each continuous ceiling.
+    ceiling = unary_union(list(active.values())).difference(walls)
+    for room in sh.get_parts(ceiling):
+        if not room.area:
             continue
-        if room.is_empty:
-            continue
-        pts = samples(room, step)
-        if len(cells) + len(pts) > 16000:
-            raise ValueError("Too many ceiling samples.")
+        parts = {
+            k: g.intersection(room) for k, g in active.items() if g.intersects(room)
+        }
+        parts = {k: g for k, g in parts.items() if g.area}
+        name = " / ".join(names[k] for k in parts)
         local = [i for i, p in enumerate(points) if room.contains(p)]
         used.update(local)
-        neighbors = nx.Graph()
-        neighbors.add_nodes_from(local)
         for i, j in combinations(local, 2):
-            if not room.covers(LineString([points[i], points[j]])):
-                continue
-            d = points[i].distance(points[j])
-            if d <= s.span:
-                neighbors.add_edge(i, j)
-            if d < s.minimum:
+            if points[i].distance(points[j]) < s.minimum and room.covers(
+                LineString([points[i], points[j]])
+            ):
                 conflicts.append(
                     f"{name} sprinklers {i + 1} and {j + 1} are too close. Allow {s.minimum:g} m between them."
                 )
-        if local and not nx.is_connected(neighbors):
-            conflicts.append(
-                f"{name} has separate groups. Keep neighboring sprinklers within {s.span:g} m."
-            )
-        if len(local) * s.area < room.area:
-            conflicts.append(
-                f"{name} needs at least {math.ceil(room.area / s.area)} sprinklers for {room.area:g} m² at {s.area:g} m² each."
-            )
-        covered = np.full(len(pts), np.inf)
+        heads = [points[i] for i in local]
         for i in local:
-            p = points[i]
-            if room.boundary.distance(p) < s.offset:
+            if room.boundary.distance(points[i]) < s.offset:
                 conflicts.append(
                     f"Move sprinkler {i + 1} at least {s.offset:g} m from the wall in {name}."
                 )
-            rays = sh.linestrings([[p.coords[0], q] for q in pts])
-            visible = sh.covers(room, rays)
-            covered = np.minimum(covered, np.where(visible, sh.length(rays), np.inf))
-        edge = sh.distance(sh.points(pts), room.boundary) < step * 0.5 + 1e-8
-        limits = np.where(edge, min(s.radius, s.wall_limit), s.radius)
-        missed = covered > limits
-        if np.any(edge & (covered > s.wall_limit)):
+        short = len(heads) * s.area < room.area - 1e-8
+        if short:
             conflicts.append(
-                f"Part of the {name} perimeter is more than {s.wall_limit:g} m from a sprinkler."
+                f"{name} needs at least {math.ceil(room.area / s.area)} sprinklers for {room.area:g} m² at {s.area:g} m² each."
             )
-        covered = np.where(edge & missed & (covered <= s.radius), np.inf, covered)
-        cells.extend(
-            [*q, float(v) if math.isfinite(v) else None]
-            for q, v in zip(pts, covered, strict=True)
+        # Measure a rectangular ceiling in its own axes, even on a rotated CAD plan.
+        frame = room.minimum_rotated_rectangle
+        rectangle = math.isclose(frame.area, room.area, rel_tol=1e-10)
+        angle = 0.0
+        if rectangle and not room.equals(room.envelope):
+            a, b = frame.exterior.coords[:2]
+            angle = math.atan2(b[1] - a[1], b[0] - a[0])
+        center = room.centroid
+        grid = (
+            rotate(room, -angle, origin=center, use_radians=True).envelope
+            if angle
+            else room
         )
-        rooms.append(
-            {"id": key, "heads": len(local), "outside": int(missed.sum()), "total": len(pts)}
+        grid_heads = (
+            [rotate(p, -angle, origin=center, use_radians=True) for p in heads]
+            if angle
+            else heads
         )
-        if hints is not None and (missed.any() or len(local) * s.area < room.area):
+        axes = np.array(
+            [[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]]
+        )
+        if rectangle and heads:
+            conflicts.extend(grid_conflicts(grid, grid_heads, s, name))
+        elif any(
+            room.covers(LineString([p, q]))
+            and (p.x == q.x or p.y == q.y)
+            and p.distance(q) > s.span
+            and all(
+                max(abs(r.x - (p.x + q.x) / 2), abs(r.y - (p.y + q.y) / 2)) > s.span / 2
+                for r in heads
+            )
+            for p, q in combinations(heads, 2)
+        ):
+            conflicts.append(f"{name} has separate groups beyond {s.span:g} m.")
+        grid_samples = []
+        assigned = set()
+        for key, part in parts.items():
+            pts = samples(part, step)
+            if len(cells) + len(pts) > 16000:
+                raise ValueError("Too many ceiling samples.")
+            xy = np.asarray(pts)
+            covered = np.full(len(pts), np.inf)
+            for p in heads:
+                rays = sh.linestrings([[p.coords[0], q] for q in pts])
+                delta = xy - p.coords[0]
+                reach = np.max(np.abs(delta @ axes if angle else delta), axis=1)
+                covered = np.minimum(
+                    covered, np.where(sh.covers(room, rays), reach, np.inf)
+                )
+            edge = sh.distance(sh.points(pts), room.boundary) < step * 0.5 + 1e-8
+            limits = np.minimum(
+                s.radius,
+                np.where(
+                    edge & (not rectangle), min(s.wall_limit, s.span / 2), s.span / 2
+                ),
+            )
+            missed = covered > limits + 1e-8
+            if np.any(edge & missed):
+                conflicts.append(
+                    f"Part of the {name} perimeter is outside sprinkler coverage."
+                )
+            cells.extend(
+                [*q, None if gap else min(s.radius, float(v))]
+                for q, v, gap in zip(pts, covered, missed, strict=True)
+            )
+            own = [i for i in local if i not in assigned and part.covers(points[i])]
+            assigned.update(own)
+            rooms.append(
+                {
+                    "id": key,
+                    "heads": len(own),
+                    "outside": int(missed.sum()),
+                    "total": len(pts),
+                }
+            )
+            if hints is not None and rectangle:
+                grid_samples.append((xy, limits, missed))
+            elif hints is not None and (missed.any() or short):
+                remaining = 100 - len(points) - sum(h["kind"] == "heads" for h in hints)
+                additions = plan_heads(
+                    part,
+                    s,
+                    pts,
+                    limits,
+                    missed,
+                    [points[i] for i in own],
+                    remaining,
+                    False,
+                )
+                hints.extend(
+                    {"kind": "heads", "point": pt, "space": key, "gain": gain}
+                    for pt, gain in additions
+                )
+        if grid_samples and (short or any(m.any() for _, _, m in grid_samples)):
+            # Plan once across open seams and attribute each suggestion to one space.
+            xy, limits, missed = (
+                np.concatenate(col) for col in zip(*grid_samples, strict=True)
+            )
+            origin = np.asarray(center.coords[0])
+            grid_pts = (xy - origin) @ axes + origin
             remaining = 100 - len(points) - sum(h["kind"] == "heads" for h in hints)
-            additions = plan_heads(
-                room, s, pts, limits, missed, [points[i] for i in local], remaining
-            )
-            hints.extend(
-                {"kind": "heads", "point": pt, "space": key, "gain": gain}
-                for pt, gain in additions
-            )
+            for pt, gain in plan_heads(
+                grid, s, grid_pts, limits, missed, grid_heads, remaining
+            ):
+                world = tuple(map(float, (np.asarray(pt) - origin) @ axes.T + origin))
+                key = next(k for k, part in parts.items() if part.covers(Point(world)))
+                hints.append(
+                    {"kind": "heads", "point": world, "space": key, "gain": gain}
+                )
     if len(used) != len(points):
         conflicts.append(
             "A sprinkler is outside the ceiling or inside a wall. Undo the placement or remove it in settings."
@@ -413,7 +498,35 @@ def sprinklers(layout, nav, s, step, hints):
     }
 
 
-def plan_heads(room, s, pts, limits, missed, existing, remaining):
+def grid_conflicts(room, heads, s, name):
+    """Use adjacent spacing or twice the end-wall distance on each grid axis."""
+    bounds = room.bounds
+    for p in heads:
+        spans = []
+        for axis in (0, 1):
+            pos = p.coords[0][axis]
+            row = [
+                q.coords[0][axis] - pos
+                for q in heads
+                if abs(q.coords[0][1 - axis] - p.coords[0][1 - axis]) < 1e-7
+            ]
+            sides = []
+            for sign, wall in ((-1, bounds[axis]), (1, bounds[axis + 2])):
+                gap = min((sign * d for d in row if sign * d > 0), default=None)
+                if gap is None:
+                    gap = 2 * abs(pos - wall)
+                    if gap > 2 * min(s.wall_limit, s.span / 2) + 1e-8:
+                        return [f"{name} exceeds the perpendicular perimeter limit."]
+                elif gap > s.span + 1e-8:
+                    return [f"{name} has separate groups beyond {s.span:g} m."]
+                sides.append(gap)
+            spans.append(max(sides))
+        if math.prod(spans) > s.area + 1e-8:
+            return [f"{name} exceeds {s.area:g} m² per sprinkler (S x L)."]
+    return []
+
+
+def plan_heads(room, s, pts, limits, missed, existing, remaining, rectangle=True):
     """Prefer a balanced layout for an empty rectangular ceiling. For
     irregular spaces or infill, score visible, unserved samples instead."""
     if remaining <= 0:
@@ -424,7 +537,9 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
     def coverage(pt, mask):
         indices = np.flatnonzero(mask)
         rays = sh.linestrings([[pt, pts[i]] for i in indices])
-        ok = sh.covers(room, rays) & (sh.length(rays) <= limits[indices])
+        ok = sh.covers(room, rays) & (
+            np.max(np.abs(np.asarray(pts)[indices] - pt), axis=1) <= limits[indices]
+        )
         return indices[ok]
 
     if room.equals(sh.box(a, b, c, d)):
@@ -433,11 +548,11 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
         for nx_ in range(1, capacity + 1):
             for ny in range(1, capacity // nx_ + 1):
                 dx, dy = w / nx_, h / ny
-                far = math.hypot(dx / 2, dy / 2)
+                far = max(dx, dy) / 2 if rectangle else math.hypot(dx / 2, dy / 2)
                 if (
                     min(dx, dy) / 2 < s.offset
-                    or dx * dy > s.area
-                    or far > min(s.radius, s.wall_limit)
+                    or dx * dy > s.area + 1e-8
+                    or far > min(s.radius, s.wall_limit, s.span / 2) + 1e-8
                 ):
                     continue
                 if nx_ > 1 and not s.minimum <= dx <= s.span:
@@ -480,7 +595,10 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
                     xy = np.asarray(pts)[missed]
                     if np.any(
                         np.minimum.reduce(
-                            [np.hypot(xy[:, 0] - x, xy[:, 1] - y) for x, y in pts_grid]
+                            [
+                                np.maximum(abs(xy[:, 0] - x), abs(xy[:, 1] - y))
+                                for x, y in pts_grid
+                            ]
                         )
                         > limits[missed]
                     ):

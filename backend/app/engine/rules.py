@@ -15,7 +15,7 @@ from backend.app.engine.geometry import (
     to_shapely,
     validate_geometry,
 )
-from backend.app.engine.navigation import Navigation
+from backend.app.engine.navigation import NavigationCache
 from backend.app.engine.profiles import SAFEREV_DEMO_ILLUSTRATIVE_V1
 from backend.app.models.layout import (
     AssessmentOutcome,
@@ -1034,6 +1034,7 @@ def _evaluate_r07(layout: LayoutDocument, config: RuleConfig) -> RuleEvaluation:
 def _evaluate_r03(
     layout: LayoutDocument,
     geometry_config: GeometryConfig,
+    navigation: NavigationCache | None = None,
 ) -> RuleEvaluation:
     snap_tol = geometry_config.door_corridor_snap_tolerance_m
     rooms = [e for e in layout.elements if e.type == "room" and e.properties.occupiable]
@@ -1047,7 +1048,7 @@ def _evaluate_r03(
         )
 
     exits = [e for e in layout.elements if e.type == "exit"]
-    nav = Navigation(layout, snap_tol)
+    nav = (navigation or NavigationCache()).get(layout, snap_tol)
     exit_nodes = [e.id for e in exits]
     findings = []
     subjects = []
@@ -1168,7 +1169,7 @@ def _repaired_element_ids(
     return repaired
 
 
-def _study_rules(layout):
+def _study_rules(layout, navigation):
     from backend.app.engine.study import analyze
 
     config = layout.study
@@ -1217,7 +1218,7 @@ def _study_rules(layout):
         )
 
     try:
-        data = analyze(layout, config)
+        data = analyze(layout, config, nav=navigation.get(layout))
     except ValueError as exc:
         return [evaluation("STUDY", None, 0, str(exc))]
     trip = data["travel"]
@@ -1266,7 +1267,7 @@ def _study_rules(layout):
                 "HEADS",
                 spray["outside"] + len(spray["conflicts"]),
                 0,
-                f"Illustrative ceiling geometry only. {spray['outside']} samples outside the line-of-sight radius. "
+                f"Illustrative ceiling geometry only. {spray['outside']} samples outside visible sprinkler coverage. "
                 + " · ".join(spray["conflicts"]),
                 "count",
                 uncertain=not spray["cells"],
@@ -1275,8 +1276,11 @@ def _study_rules(layout):
     return rows
 
 
-def assess_layout(layout: LayoutDocument, profile: ProfileVersion) -> AssessmentResult:
+def assess_layout(
+    layout: LayoutDocument, profile: ProfileVersion, *, navigation: NavigationCache | None = None
+) -> AssessmentResult:
     """Evaluate all enabled demo rules in `profile` and return a canonical AssessmentResult."""
+    navigation = navigation or NavigationCache()
     _validate_enabled_rules(profile)
     checked, warnings = validate_geometry(layout, profile.geometry_config)
     repaired_ids = _repaired_element_ids(layout, checked)
@@ -1320,7 +1324,7 @@ def assess_layout(layout: LayoutDocument, profile: ProfileVersion) -> Assessment
                 subject_results=[],
             )
         elif rid == "R03":
-            evaluations_by_id[rid] = _evaluate_r03(checked, profile.geometry_config)
+            evaluations_by_id[rid] = _evaluate_r03(checked, profile.geometry_config, navigation)
         elif rid == "R04":
             evaluations_by_id[rid] = _evaluate_r04(
                 checked, profile.rule_config, profile.geometry_config
@@ -1330,7 +1334,7 @@ def assess_layout(layout: LayoutDocument, profile: ProfileVersion) -> Assessment
 
     ordered_evals = [evaluations_by_id[rid] for rid in profile.enabled_rule_ids]
     if checked.study and not blocked_reason:
-        ordered_evals.extend(_study_rules(checked))
+        ordered_evals.extend(_study_rules(checked, navigation))
     all_findings = [f for ev in ordered_evals for f in ev.findings]
     outcome = _derive_outcome(ordered_evals, warnings)
 

@@ -475,3 +475,38 @@ test("mobile review explains door settings and keeps them out of the default vie
     /space the door sweeps/,
   );
 });
+
+test("polling selects the promoted checked move", async ({ page }) => {
+  let ranked: unknown;
+  await page.route("**/agnes/runs", async (route) => {
+    const response = await route.fetch({
+      postData: { ...route.request().postDataJSON(), ask_provider: false },
+    });
+    const initial = await response.json();
+    const [first, second, ...rest] = initial.alternatives;
+    ranked = {
+      ...initial,
+      state: "COMPLETE",
+      result: second,
+      alternatives: [second, first, ...rest],
+      stop_reason: "Agnes recommends option 1",
+    };
+    await route.fulfill({ response, json: { ...initial, state: "RUNNING" } });
+  });
+  await page.route("**/ranking/*", (route) => route.fulfill({ json: ranked }));
+  const button = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await button(/Choose or create a project/).click();
+  await button(/Create a new project/).click();
+  await button(/Create and continue/).click();
+  await button(/Add a plan/).click();
+  await button(/A \/ B revision/).click();
+  await button(/Create sample project/).click();
+  await page.getByText(/Placement preferences/).click();
+  await page.getByLabel("Allowed room").selectOption("ROOM-02");
+  await page.getByLabel("Ask Agnes to choose").check();
+  await button(/Ask Agnes about this finding/).click();
+  await page.getByText("Agnes recommends option 1").waitFor();
+  await expect(button(/Option 1/)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(/Option 2/)).toHaveAttribute("aria-pressed", "false");
+});

@@ -42,7 +42,7 @@ def guard(request: Request):
         if row:
             require_project(row[0])
     if request.method == "POST":
-        expensive = request.url.path.endswith(("/agnes/runs", "/alternatives"))
+        expensive = request.url.path.endswith(("/agnes/runs", "/alternatives", "/egress"))
         study = request.url.path.endswith("/study")
         minute = int(time.time() // 60)
         with connect() as db:

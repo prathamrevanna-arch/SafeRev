@@ -9,6 +9,23 @@ from shapely.ops import nearest_points, unary_union
 from backend.app.engine.geometry import physical_shape
 
 
+class NavigationCache:
+    """One immutable plan per repair step. Never share graphs across requests."""
+
+    def __init__(self):
+        self.elements = None
+        self.graphs = {}
+
+    def get(self, layout, snap=0.2):
+        # Validation copies the plan and may repair its polygons.
+        if self.elements != layout.elements:
+            self.elements = layout.elements
+            self.graphs.clear()
+        if snap not in self.graphs:
+            self.graphs[snap] = Navigation(layout, snap)
+        return self.graphs[snap]
+
+
 class Navigation:
     def __init__(self, layout, snap=0.2, width=0.9):
         self.graph = nx.Graph()

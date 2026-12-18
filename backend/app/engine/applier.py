@@ -16,7 +16,7 @@ from backend.app.engine.geometry import (
     to_shapely,
     validate_geometry,
 )
-from backend.app.engine.navigation import Navigation
+from backend.app.engine.navigation import NavigationCache
 from backend.app.models.layout import LayoutDocument
 from backend.app.models.verification import ApplyResult, ProposalAction
 
@@ -53,7 +53,7 @@ def door_sweep(e):
     if p.hinge == "end":
         a, b = b, a
     angle = math.atan2(b[1] - a[1], b[0] - a[0])
-    radius = math.dist(a, b)
+    radius = p.width_m or math.dist(a, b)
     sign = 1 if p.swing_side == "left" else -1
     angles = [angle + sign * math.pi * i / 64 for i in range(33)]
     return Polygon(
@@ -132,6 +132,9 @@ def turn(face, angle):
 def apply_proposal(
     layout: LayoutDocument,
     proposal: ProposalAction | dict[str, Any],
+    *,
+    source_nav: NavigationCache | None = None,
+    candidate_nav: NavigationCache | None = None,
 ) -> ApplyResult:
     """Apply a whitelisted proposal action to a deep copy of a layout.
 
@@ -262,7 +265,8 @@ def apply_proposal(
             return ApplyResult(valid=False, error=candidate_error)
 
         if stations(layout):
-            before, after = Navigation(layout), Navigation(validated)
+            before = (source_nav or NavigationCache()).get(layout)
+            after = (candidate_nav or NavigationCache()).get(validated)
             for index, xy in enumerate(stations(layout), 1):
                 try:
                     if before.station_access(xy) - after.station_access(xy):

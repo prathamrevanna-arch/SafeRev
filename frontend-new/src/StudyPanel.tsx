@@ -104,11 +104,11 @@ const limitHelp = {
   travel: "Maximum walking distance to a marked exit in this study.",
   dead: "Maximum length used to flag a dead-end corridor.",
   area: "Maximum ceiling area assigned to one sprinkler in this estimate.",
-  radius: "Maximum reach from a head to a sampled ceiling point.",
+  radius: "Maximum reach along each ceiling grid axis.",
   minimum: "Closest two sprinkler heads can be in this estimate.",
   span: "Farthest apart neighboring heads can be before they count as separate groups.",
   offset: "Minimum distance from a sprinkler head to a wall.",
-  wall_limit: "Farthest a point along the wall can be from a sprinkler head.",
+  wall_limit: "Maximum perpendicular distance from an end sprinkler to a wall.",
 } as const;
 type Props = {
   mode: Mode;
@@ -677,8 +677,8 @@ export default function StudyPanel({
                         })}
                         <p>
                           We check a {current.step} m grid using a {s.radius} m
-                          radius, a {s.wall_limit} m edge limit and {s.area} m²
-                          per sprinkler. Walls block coverage. Existing heads
+                          axis reach, a {s.wall_limit} m wall limit and {s.area}{" "}
+                          m² per sprinkler. Walls block coverage. Existing heads
                           stay fixed.
                         </p>
                       </details>
@@ -730,10 +730,12 @@ export default function StudyPanel({
                                 {room(plan, h.space)}
                                 <small>
                                   {h.point.map((x) => x.toFixed(2)).join(", ")}{" "}
-                                  m · {h.gain}{" "}
+                                  m ·{" "}
                                   {ceiling
-                                    ? "ceiling samples"
-                                    : "new floor samples"}
+                                    ? h.gain + " ceiling samples"
+                                    : h.gain
+                                      ? h.gain + " new floor samples"
+                                      : "Minimum unit count"}
                                 </small>
                                 <small>
                                   {h.areas &&
@@ -971,7 +973,7 @@ export default function StudyPanel({
                         </>
                       ) : (
                         <>
-                          {num("radius", "Study radius (m)")}
+                          {num("radius", "Axis reach (m)")}
                           {num("area", "Area per head (m²)")}
                           {num("minimum", "Minimum spacing (m)")}
                           {num("span", "Maximum spacing (m)")}

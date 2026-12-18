@@ -397,19 +397,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!agnesResult) return;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById("agnes-candidate")?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-        block: "start",
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [agnesResult]);
-
-  useEffect(() => {
     if (screen !== "home") return;
     const observer = new IntersectionObserver(
       (entries) => {

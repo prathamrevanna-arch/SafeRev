@@ -80,6 +80,7 @@ export function CandidatePanel({
   setAgnesResult,
   decide,
 }: Props) {
+  const reviewing = busy || !!approvalRecord || agnesResult.state === "RUNNING";
   const verification = agnesResult.result?.verification;
   const requiresOverride = Boolean(
     verification && verification.status !== "RESOLVED",
@@ -132,7 +133,7 @@ export function CandidatePanel({
           {agnesResult.alternatives?.map((c, i) => (
             <button
               key={c.verification_id}
-              disabled={busy || !!approvalRecord}
+              disabled={reviewing}
               aria-pressed={verification?.verification_id === c.verification_id}
               onClick={() => {
                 setReviewerNote("");
@@ -279,7 +280,7 @@ export function CandidatePanel({
                 maxLength={1000}
                 rows={2}
                 placeholder="Why are you approving or rejecting this proposal?"
-                disabled={busy || Boolean(approvalRecord)}
+                disabled={reviewing}
               />
             </label>
             {requiresOverride && (
@@ -295,7 +296,7 @@ export function CandidatePanel({
                     onChange={(event) =>
                       setOverrideConfirmed(event.target.checked)
                     }
-                    disabled={busy || Boolean(approvalRecord)}
+                    disabled={reviewing}
                   />{" "}
                   I reviewed the remaining findings and want to record an
                   override.
@@ -306,8 +307,7 @@ export function CandidatePanel({
               <button
                 onClick={() => void decide("APPROVED")}
                 disabled={
-                  busy ||
-                  Boolean(approvalRecord) ||
+                  reviewing ||
                   !reviewerNote.trim() ||
                   (requiresOverride && !overrideConfirmed)
                 }
@@ -318,9 +318,7 @@ export function CandidatePanel({
               </button>
               <button
                 onClick={() => void decide("REJECTED")}
-                disabled={
-                  busy || Boolean(approvalRecord) || !reviewerNote.trim()
-                }
+                disabled={reviewing || !reviewerNote.trim()}
               >
                 Reject candidate
               </button>

@@ -199,7 +199,7 @@ def audit_doors(req, nav):
         a, b = e.geometry.coordinates
         if p.hinge == "end":
             a, b = b, a
-        radius = math.dist(a, b)
+        radius = p.width_m or math.dist(a, b)
         angle = math.atan2(b[1] - a[1], b[0] - a[0])
         sign = 1 if p.swing_side == "left" else -1
         arc = [
@@ -215,6 +215,13 @@ def audit_doors(req, nav):
                 and physical_shape(e).distance(shape) < 0.001
             ):
                 continue
+            if objects[key].type == "wall":
+                # Remove just the jamb along the closed leaf. A return wall
+                # extending into the swept sector must still be reported.
+                thickness = objects[key].properties.thickness_m or 0.15
+                leaf = LineString([a, arc[0]])
+                if shape.intersects(leaf):
+                    shape = shape.difference(leaf.buffer(thickness))
             if sector.buffer(-0.001).intersects(shape) or (
                 objects[key].type == "exit" and sector.covers(shape.centroid)
             ):
@@ -265,19 +272,20 @@ def sight(req, nav, graph, targets, exits, step):
         raise ValueError("Mark and connect an exit before checking sight lines.")
     if len(exits) > 64:
         raise ValueError("Use a section with fewer exit connections.")
-    # Space boundaries are opaque except mapped openings. Physical objects remain opaque.
-    openings = []
-    for door in req.plan.elements:
-        if door.type != "door" or not door.properties.connects:
-            continue
-        geom = physical_shape(door)
-        if geom.geom_type == "LineString":
-            openings.append(geom.buffer(0.01, cap_style="flat"))
+    # Walking barriers remain in the route graph. Only full-height objects
+    # obstruct sign rays, and space labels do not introduce partitions.
     envelope = unary_union(list(nav.spaces.values()))
-    seams = unary_union([s.boundary for s in nav.spaces.values()]).difference(
-        unary_union(openings)
+    blockers = unary_union(
+        [
+            physical_shape(e)
+            for e in req.plan.elements
+            if e.type == "wall"
+            or (
+                e.type in {"equipment", "furniture"}
+                and getattr(e.properties, "full_height", False) is True
+            )
+        ]
     )
-    blockers = seams.union(nav.barriers)
     sh.prepare(blockers)
     sh.prepare(envelope)
     coords = np.array([n[1] for n in targets])

@@ -167,3 +167,43 @@ def test_ranking_only_recommends_verified_moves(workspace):
             assert other.cookies.get("sr_session")
     finally:
         app.dependency_overrides.pop(get_agnes_client)
+
+
+def test_ranking_promotes_second_checked_move(workspace):
+    from types import SimpleNamespace
+
+    from backend.app.routers.verification import get_agnes_client
+
+    class Fake:
+        def propose_fix(self, context):
+            moves = json.loads(context.objective.split("angle_deg. ")[-1])
+            return SimpleNamespace(
+                usage={},
+                cost_status="not_applicable",
+                transient_retries=0,
+                model="test",
+                proposal=SimpleNamespace(**moves[1]),
+            )
+
+    client, url = workspace
+    version = upload(client, url).json()["layout_version_id"]
+    query = {"layout_version_id": version, "profile_version_id": PROFILE}
+    client.post(url + "/check", json=query).raise_for_status()
+    app.dependency_overrides[get_agnes_client] = Fake
+    try:
+        initial = client.post(
+            ROOT + "/agnes/runs",
+            json={
+                **query,
+                "objective": "Choose a checked move",
+                "target_finding_key": "CORRIDOR_CLEARANCE:CORR-01",
+                "preferences": {"room": "ROOM-02"},
+                "ask_provider": True,
+            },
+        ).json()
+        final = client.get(url + "/ranking/" + initial["run_id"]).json()
+        assert initial["result"] != initial["alternatives"][1]
+        assert final["result"] == final["alternatives"][0] == initial["alternatives"][1]
+        assert final["stop_reason"].startswith("Agnes recommends option 1")
+    finally:
+        app.dependency_overrides.pop(get_agnes_client)

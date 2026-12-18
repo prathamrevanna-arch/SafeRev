@@ -550,6 +550,10 @@ export function useExitTools(
             {(r.cells?.length ?? 0) - r.reachable} have no walking route and are
             excluded.
           </p>
+          <h3>
+            {r.signs.length} suggested ·{" "}
+            {propose ? r.remaining : r.reachable - r.direct} samples still blind
+          </h3>
           {!!r.signs.length && (
             <>
               <button
@@ -558,11 +562,6 @@ export function useExitTools(
               >
                 {propose ? "Show without signs" : "Show suggested signs"}
               </button>
-              <h3>
-                {r.signs.length} suggested ·{" "}
-                {propose ? r.remaining : r.reachable - r.direct} samples still
-                blind
-              </h3>
               {r.signs.map((s, i) => (
                 <div key={i} className="room-check">
                   <b>
@@ -586,10 +585,10 @@ export function useExitTools(
             <p>
               Each arrow points to a visible marker closer by walking distance
               to an exit. We favor the largest new visible area at each step,
-              testing up to 16 signs. This can miss a smaller solution. Walls,
-              closed boundaries and objects block sight. Mapped openings are
-              treated as open. The model ignores height, lighting, smoke and
-              sign legibility. Arrows are sight lines, not walking paths.
+              testing up to 16 signs. This can miss a smaller solution. Walls
+              and objects marked full height block sight. Open space boundaries
+              and low objects do not. The model omits lighting, smoke and sign
+              legibility. Arrows show sight lines, not walking paths.
             </p>
           </details>
         </>

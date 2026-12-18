@@ -2,6 +2,21 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { api } from "./api";
 import type { AgnesRunResponse } from "../contracts/schema";
 
+function useCandidateFocus(agnesResult: AgnesRunResponse | null) {
+  useEffect(() => {
+    if (!agnesResult) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("agnes-candidate")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [agnesResult]);
+}
+
 export function useRanking(
   projectId: string,
   revision: string | undefined,
@@ -9,6 +24,7 @@ export function useRanking(
   setAgnesResult: Dispatch<SetStateAction<AgnesRunResponse | null>>,
   setReportData: Dispatch<SetStateAction<Record<string, unknown> | null>>,
 ) {
+  useCandidateFocus(agnesResult);
   useEffect(() => {
     if (agnesResult?.state !== "RUNNING") return;
     let ignore = false,
@@ -24,7 +40,7 @@ export function useRanking(
           const fresh = await api.report(projectId, revision).catch(() => null);
           if (ignore) return;
           setAgnesResult((old) =>
-            old?.run_id === id ? { ...next, result: old.result } : old,
+            old?.run_id === id && next.run_id === id ? next : old,
           );
           if (fresh) setReportData(fresh);
           return;
