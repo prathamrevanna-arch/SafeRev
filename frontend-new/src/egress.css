@@ -1,0 +1,107 @@
+.exit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 6px;
+  gap: 5px;
+  border-bottom: 1px solid #31403f;
+  background: #121918;
+}
+.exit-tools button,
+.exit-check button:not(.apply-layout),
+.exit-check select,
+.exit-check input[type="number"] {
+  color: #e3eae9;
+  background: #202927;
+  border: 1px solid #394744;
+  border-radius: 5px;
+  font: 500 14px/1.4 var(--sans);
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.exit-tools button {
+  flex: 1;
+  white-space: nowrap;
+  border-color: transparent;
+  background: transparent;
+}
+.exit-tools button:hover,
+.exit-check button:not(.apply-layout):hover {
+  border-color: #70c9b4;
+}
+.exit-tools button[aria-pressed="true"],
+.exit-check button[aria-pressed="true"] {
+  color: #98edd5;
+  background: #193b35;
+  border-color: #4a927f;
+}
+.exit-check label,
+.exit-check .door-row,
+.room-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin: 8px 0;
+}
+.exit-check input[type="range"] {
+  width: 100%;
+  accent-color: #89e1c9;
+}
+.exit-check input[type="number"] {
+  width: 92px;
+}
+.exit-check .check-result,
+.exit-check .prior-check {
+  background: #192523;
+  border-left: 3px solid #84dbc3;
+  padding: 10px 12px;
+  color: #dcf9ed;
+  margin: 10px 0;
+  font-size: 15px;
+}
+.exit-check .prior-check {
+  background: #1c2225;
+  border-color: #6b99cb;
+}
+.exit-check .clash {
+  color: #ffa89b;
+}
+.exit-check .door-row span {
+  color: #e4c285;
+  font-size: 13px;
+}
+.exit-choices {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.exit-check summary {
+  cursor: pointer;
+  color: #9ce1d4;
+}
+.room-check {
+  padding: 9px 0;
+  border-bottom: 1px solid #303b39;
+}
+.room-check small {
+  width: 100%;
+  font: 13px/1.5 var(--sans);
+  color: #b9c8c6;
+}
+.exit-check h3,
+.exit-check details,
+.exit-check button.apply-layout {
+  margin: 12px 0 6px;
+}
+@media (max-width: 620px) {
+  .exit-tools {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .exit-tools button {
+    font-size: 13px;
+    padding: 6px;
+  }
+}

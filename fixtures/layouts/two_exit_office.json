@@ -1,0 +1,458 @@
+{
+  "layout_version_id": "two-exit-office",
+  "version_label": "B",
+  "units": "m",
+  "source_units": "m",
+  "unit_resolution_status": "DECLARED",
+  "transform": {
+    "scale_factor_to_m": 1.0,
+    "origin_offset_m": [
+      0.0,
+      0.0
+    ],
+    "rotation_deg": 0.0,
+    "is_mirrored": false
+  },
+  "bounds": [
+    0,
+    0,
+    12,
+    10
+  ],
+  "warnings": [],
+  "elements": [
+    {
+      "id": "HALL",
+      "type": "corridor",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              0,
+              4
+            ],
+            [
+              12,
+              4
+            ],
+            [
+              12,
+              6
+            ],
+            [
+              0,
+              6
+            ],
+            [
+              0,
+              4
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Main hall",
+        "spine": [
+          [
+            0,
+            5
+          ],
+          [
+            12,
+            5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ROOM-1",
+      "type": "room",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              0,
+              4
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Studio",
+        "occupancy_count": 14
+      }
+    },
+    {
+      "id": "D1",
+      "type": "door",
+      "geometry": {
+        "kind": "linestring",
+        "coordinates": [
+          [
+            2.25,
+            4
+          ],
+          [
+            3.45,
+            4
+          ]
+        ]
+      },
+      "properties": {
+        "width_m": 1.2,
+        "connects": [
+          "ROOM-1",
+          "HALL"
+        ],
+        "hinge": "start",
+        "swing_side": "left"
+      }
+    },
+    {
+      "id": "ROOM-2",
+      "type": "room",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              6,
+              0
+            ],
+            [
+              12,
+              0
+            ],
+            [
+              12,
+              4
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              0
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Meeting room",
+        "occupancy_count": 30
+      }
+    },
+    {
+      "id": "D2",
+      "type": "door",
+      "geometry": {
+        "kind": "linestring",
+        "coordinates": [
+          [
+            8.25,
+            4
+          ],
+          [
+            9.45,
+            4
+          ]
+        ]
+      },
+      "properties": {
+        "width_m": 1.2,
+        "connects": [
+          "ROOM-2",
+          "HALL"
+        ],
+        "hinge": "start",
+        "swing_side": "right"
+      }
+    },
+    {
+      "id": "ROOM-3",
+      "type": "room",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              0,
+              6
+            ],
+            [
+              6,
+              6
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              0,
+              10
+            ],
+            [
+              0,
+              6
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Library",
+        "occupancy_count": 10
+      }
+    },
+    {
+      "id": "D3",
+      "type": "door",
+      "geometry": {
+        "kind": "linestring",
+        "coordinates": [
+          [
+            2.25,
+            6
+          ],
+          [
+            3.45,
+            6
+          ]
+        ]
+      },
+      "properties": {
+        "width_m": 1.2,
+        "connects": [
+          "ROOM-3",
+          "HALL"
+        ],
+        "hinge": "start",
+        "swing_side": "right"
+      }
+    },
+    {
+      "id": "ROOM-4",
+      "type": "room",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              6,
+              6
+            ],
+            [
+              12,
+              6
+            ],
+            [
+              12,
+              10
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              6,
+              6
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Office",
+        "occupancy_count": 6
+      }
+    },
+    {
+      "id": "D4",
+      "type": "door",
+      "geometry": {
+        "kind": "linestring",
+        "coordinates": [
+          [
+            8.25,
+            6
+          ],
+          [
+            9.45,
+            6
+          ]
+        ]
+      },
+      "properties": {
+        "width_m": 1.2,
+        "connects": [
+          "ROOM-4",
+          "HALL"
+        ],
+        "hinge": "start",
+        "swing_side": "right"
+      }
+    },
+    {
+      "id": "WEST",
+      "type": "exit",
+      "geometry": {
+        "kind": "point",
+        "coordinates": [
+          0,
+          5
+        ]
+      },
+      "properties": {
+        "name": "West exit"
+      }
+    },
+    {
+      "id": "EAST",
+      "type": "exit",
+      "geometry": {
+        "kind": "point",
+        "coordinates": [
+          12,
+          5
+        ]
+      },
+      "properties": {
+        "name": "East exit"
+      }
+    },
+    {
+      "id": "SHELF",
+      "type": "furniture",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              4.05,
+              3.21
+            ],
+            [
+              4.8,
+              3.21
+            ],
+            [
+              4.8,
+              3.73
+            ],
+            [
+              4.05,
+              3.73
+            ],
+            [
+              4.05,
+              3.21
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "movable": true,
+        "name": "Cabinet"
+      }
+    },
+    {
+      "id": "STORAGE",
+      "type": "furniture",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              7.56,
+              3.03
+            ],
+            [
+              8.26,
+              3.03
+            ],
+            [
+              8.26,
+              3.55
+            ],
+            [
+              7.56,
+              3.55
+            ],
+            [
+              7.56,
+              3.03
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "movable": true,
+        "name": "Storage"
+      }
+    },
+    {
+      "id": "STACKS",
+      "type": "furniture",
+      "geometry": {
+        "kind": "polygon",
+        "coordinates": [
+          [
+            [
+              3.5,
+              7
+            ],
+            [
+              4.15,
+              7
+            ],
+            [
+              4.15,
+              9.5
+            ],
+            [
+              3.5,
+              9.5
+            ],
+            [
+              3.5,
+              7
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "movable": true,
+        "name": "Bookcase"
+      }
+    }
+  ],
+  "study": {
+    "extinguishers": [
+      [
+        2.75,
+        4.62
+      ],
+      [
+        10.5,
+        5.5
+      ]
+    ]
+  }
+}
