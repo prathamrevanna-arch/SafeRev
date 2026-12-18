@@ -130,8 +130,22 @@ test("one workspace, independent cameras and example equipment", async ({
   await page
     .locator(".workspace-grid")
     .screenshot({ path: info.outputPath("faults.png") });
-  const imgB = await b.screenshot(),
-    imgA = await a.screenshot();
+  // Fractional flex heights make locator screenshots include the neighboring
+  // canvas in the first pixel row. Compare only pixels inside each frame.
+  const interior = async (frame: typeof a) => {
+    const rect = await frame.boundingBox();
+    if (!rect) throw new Error("3D frame is missing");
+    return page.screenshot({
+      clip: {
+        x: Math.ceil(rect.x) + 1,
+        y: Math.ceil(rect.y) + 1,
+        width: Math.floor(rect.width) - 3,
+        height: Math.floor(rect.height) - 3,
+      },
+    });
+  };
+  const imgB = await interior(b),
+    imgA = await interior(a);
   const bounds = await a.boundingBox();
   const x = bounds!.x + bounds!.width * 0.5,
     y = bounds!.y + bounds!.height * 0.5;
@@ -140,8 +154,8 @@ test("one workspace, independent cameras and example equipment", async ({
   await page.mouse.move(x + 110, y + 26, { steps: 6 });
   await page.mouse.up();
   await expect(page.getByLabel("Camera controls for")).toHaveValue("A");
-  expect(imgA.equals(await a.screenshot())).toBe(false);
-  expect(imgB.equals(await b.screenshot())).toBe(true);
+  expect(imgA.equals(await interior(a))).toBe(false);
+  expect(imgB.equals(await interior(b))).toBe(true);
   await btn(/^Fit 3D/).click();
   await btn(/^Extinguishers/).click();
   await expect(page.locator(".placement-list button")).toHaveCount(1);
