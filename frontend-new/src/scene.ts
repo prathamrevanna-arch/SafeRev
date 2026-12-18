@@ -304,7 +304,7 @@ export function build(
     )
       labels.push({
         p: vec(g.kind === "point" ? g.coordinates : g.coordinates[0], 0.75),
-        text: "EXIT",
+        text: "Marked exit",
         tone: "exit",
       });
     if (marked)
@@ -375,7 +375,8 @@ export function build(
         ),
       );
     });
-    scene.add(tiles);
+    if (layer === "travel" || heat.points?.length || study.lost?.size)
+      scene.add(tiles);
     const line = heat.route ?? [];
     let since = 0;
     segments(line, (p, q) => {

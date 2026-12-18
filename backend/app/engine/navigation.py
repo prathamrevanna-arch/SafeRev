@@ -3,7 +3,7 @@
 from itertools import combinations
 
 import networkx as nx
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from shapely.ops import nearest_points, unary_union
 
 from backend.app.engine.geometry import physical_shape
@@ -140,3 +140,32 @@ class Navigation:
         ):
             return "INDETERMINATE"
         return "FAIL"
+
+    def station(self, xy):
+        pt = Point(xy)
+        if self.barriers.contains(pt):
+            raise ValueError("An extinguisher point is inside a wall or obstruction.")
+        valid = []
+        for key, region in self.regions.items():
+            if not self.spaces[key[0]].covers(pt) or pt.distance(region) > 0.8:
+                continue
+            dest = nearest_points(region, pt)[0]
+            segment = LineString([pt, dest])
+            if pt.distance(dest) > 1e-8 and (
+                not self.spaces[key[0]].covers(segment)
+                or segment.crosses(self.barriers)
+            ):
+                continue
+            valid.append((pt.distance(dest), key, dest))
+        if not valid:
+            raise ValueError(
+                "Choose a clear spot inside a room or corridor for the extinguisher."
+            )
+        return min(valid, key=lambda row: row[0])
+
+    def station_access(self, xy):
+        _, key, _ = self.station(xy)
+        return {
+            node if isinstance(node, str) else node[0]
+            for node in nx.node_connected_component(self.graph, key)
+        }

@@ -5,9 +5,9 @@ import time
 
 from pydantic import BaseModel, ConfigDict, Field
 from shapely.affinity import rotate, translate
-from shapely.geometry import box
+from shapely.geometry import Point, box
 
-from backend.app.engine.applier import door_sweep, turn
+from backend.app.engine.applier import STATION_RADIUS, door_sweep, stations, turn
 from backend.app.engine.geometry import physical_shape
 from backend.app.models.verification import ProposalAction
 
@@ -30,6 +30,7 @@ def placements(layout, target, preferences, deadline):
         if e.type not in {"room", "corridor"}
     ]
     zones = [box(*bounds) for bounds in preferences.excluded]
+    zones.extend(Point(xy).buffer(STATION_RADIUS) for xy in stations(layout))
     zones += [
         area
         for e, _ in obstacles

@@ -1,4 +1,6 @@
+import { earlier, current } from "../src/StudyDemo";
 import { test, expect } from "@playwright/test";
+import { resolve, dirname } from "node:path";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
@@ -100,7 +102,25 @@ test("one workspace, independent cameras and example equipment", async ({
 }, info) => {
   const btn = (name: RegExp) => page.getByRole("button", { name }).first();
   await page.goto("/");
-  await btn(/Try an example plan/).click();
+  await expect(page.getByText(/Try an example plan/)).toHaveCount(0);
+  await btn(/Choose or create a project/).click();
+  await expect(page.getByText(/Try an example plan/)).toHaveCount(0);
+  await btn(/Create a new project/).click();
+  await btn(/Create and continue/).click();
+  await btn(/Add a plan/).click();
+  await btn(/A \/ B revision/).click();
+  await btn(/SafeRev JSON/).click();
+  for (const [index, plan] of [earlier, current].entries()) {
+    await page
+      .locator('input[type="file"]')
+      .nth(index)
+      .setInputFiles({
+        name: "test" + index + ".json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(plan)),
+      });
+  }
+  await btn(/Save plans and run review/).click();
   await expect(page.locator(".sr-frame canvas")).toHaveCount(2);
   await expect(page.locator(".state-fail").first()).toBeVisible();
   await expect(page.locator(".sr-label.fault").first()).toBeVisible();
@@ -144,4 +164,74 @@ test("one workspace, independent cameras and example equipment", async ({
   await btn(/^Plan faults/).click();
   await expect(page.locator(".finding-card").first()).toBeVisible();
   await expect(page.locator(".sr-frame[data-roof=true]")).toHaveCount(0);
+});
+
+test("single plan uses the equipment draft for Agnes and explains its markers", async ({
+  page,
+}, info) => {
+  const btn = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await btn(/Choose or create a project/).click();
+  await btn(/Create a new project/).click();
+  await btn(/Create and continue/).click();
+  await btn(/Add a plan/).click();
+  await btn(/SafeRev JSON/).click();
+  const fixture = JSON.parse(
+    (
+      await readFile(
+        resolve(dirname(info.file), "../../fixtures/layouts/c03_vB.json"),
+        "utf8",
+      )
+    ).replace(/^\\uFEFF/, ""),
+  );
+  fixture.study = {
+    heads: [
+      [1, 3],
+      [11, 1],
+    ],
+  };
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "single.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(fixture)),
+    });
+  await btn(/Save plans and run review/).click();
+  await btn(/How were exits/).click();
+  await expect(page.locator(".exit-list")).toContainText("EXIT-01");
+  await btn(/^Sprinklers/).click();
+  await expect(page.locator(".coverage-summary")).toContainText("803 / 803");
+  await btn(/^Try all/).click();
+  await expect(page.locator(".inventory-state")).toContainText(
+    "All sampled points covered",
+  );
+  await btn(/^Extinguishers/).click();
+  await expect(page.locator(".placement-list")).toContainText(
+    "234 new floor samples",
+  );
+  await expect(page.locator(".placement-list")).toContainText(
+    "169 new floor samples",
+  );
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("single.png") });
+  await btn(/^Try all/).click();
+  await expect(page.locator(".inventory-state")).toContainText(
+    "All sampled points covered",
+  );
+  await btn(/^Plan faults/).click();
+  await page.getByText(/Placement preferences/).click();
+  await page.getByLabel("Ask Agnes to choose").uncheck();
+  const request = page.waitForRequest((r) => r.url().endsWith("/agnes/runs"));
+  await btn(/Save and find checked placements/).click();
+  const id = (await request).postDataJSON().layout_version_id;
+  expect(id).not.toBe(fixture.layout_version_id);
+  await expect(
+    page.getByText("Target resolved on the candidate"),
+  ).toBeVisible();
+  await expect(
+    page.locator(".sr-label").filter({ hasText: "EXT 1" }).first(),
+  ).toBeVisible();
 });

@@ -10,7 +10,17 @@ import type {
 import { api } from "./api";
 const Viewer = lazy(() => import("./PlanViewer"));
 type Layer = "travel" | "ext" | "sprinkler";
+type CeilingRoom = {
+  id: string;
+  heads: number;
+  outside: number;
+  total: number;
+};
 type Heat = {
+  components?: number;
+  tested?: number;
+  rooms?: CeilingRoom[];
+  projected?: { outside: number; conflicts: string[]; rooms: CeilingRoom[] };
   origin?: Point2D | null;
   space?: string | null;
   destination?: string | null;
@@ -39,6 +49,8 @@ export type MapData = {
     point: Point2D;
     space: string;
     gain: number;
+    areas?: string[];
+    longest?: number;
   }[];
 };
 export type Overlay = {
@@ -80,6 +92,7 @@ type Props = {
   findings: RuleFinding[];
   baselineFindings?: RuleFinding[];
   focus: string;
+  onDraft: (d: LayoutDocument | null) => void;
   onSave: (d: LayoutDocument) => void;
   busy: boolean;
 };
@@ -115,6 +128,7 @@ export default function StudyPanel({
   baselineFindings,
   focus,
   onSave,
+  onDraft,
   busy,
 }: Props) {
   const [s, set] = useState<Study>({ ...initial, ...plan.study });
@@ -156,6 +170,11 @@ export default function StudyPanel({
       ] as const,
     [plan, earlier, s, mirror],
   );
+  useEffect(() => {
+    onDraft(history.length ? draft : null);
+    return () => onDraft(null);
+  }, [draft, history.length, onDraft]);
+  const exits = plan.elements.filter((e) => e.type === "exit");
   // Unknown equipment is modeled as an empty inventory for planning only.
   // Saving passes the unchanged null through unless the reviewer edits that inventory.
   useEffect(() => {
@@ -227,6 +246,7 @@ export default function StudyPanel({
   const hints = current?.hints.filter((h) => equipment && key === h.kind) ?? [];
   const problems = findings.filter((f) => f.status === "FAIL").length;
   function edit(p: Partial<Study>) {
+    if (busy) return;
     remember((old) => [...old.slice(-19), s]);
     set({ ...s, ...p });
     place(false);
@@ -235,6 +255,7 @@ export default function StudyPanel({
     show([]);
   }
   function add(points: Point2D[]) {
+    if (busy) return;
     const list = inventory ?? [];
     if (
       points.some((pt) =>
@@ -245,7 +266,7 @@ export default function StudyPanel({
       return;
     }
     edit({ [key]: [...list, ...points] });
-    tell("Added to your draft. Review the updated result before saving.");
+    tell("Added to draft. Save to keep these changes.");
   }
   function select(k: Mode) {
     choose(k);
@@ -289,10 +310,12 @@ export default function StudyPanel({
     );
   }
 
-  const remaining = Math.max(
-    0,
-    (now?.outside ?? 0) - hints.reduce((sum, h) => sum + h.gain, 0),
-  );
+  const remaining =
+    now?.projected?.outside ??
+    Math.max(
+      0,
+      (now?.outside ?? 0) - hints.reduce((sum, h) => sum + h.gain, 0),
+    );
   const count = (k: Mode) =>
     k === "faults"
       ? problems
@@ -324,9 +347,9 @@ export default function StudyPanel({
               " on the current plan to place " +
               (ceiling ? "a sprinkler." : "an extinguisher.")
             : ceiling
-              ? "Sprinklers hang from the roof. The floor colors show the coverage below."
+              ? "Gold markers are suggestions. Floor colors show coverage from the sprinklers you have placed."
               : mode === "ext" && !inventory?.length
-                ? "Gold markers show suggested locations. Preview them to see walking routes."
+                ? "Gold markers are suggestions. Add a location to see walking routes."
                 : "Click a colored floor tile on the current plan to choose your start."}
         </div>
       )}
@@ -357,13 +380,19 @@ export default function StudyPanel({
           {hints.length > 0 && (
             <span style={{ color: "#ffe086" }}>+ Proposed</span>
           )}
-          <span style={{ color: "#69e5c3" }}>■ Covered</span>
-          <span style={{ color: "#ffaf62" }}>■ Near limit</span>
-          <span style={{ color: "#ff7777" }}>■ Beyond limit</span>
-          <span style={{ color: "#c598ff" }}>
-            ■ {ceiling ? "Uncovered" : "Unreachable"}
-          </span>
-          {then && <span style={{ color: "#ff80b9" }}>■ Lost in B</span>}
+          {(!equipment || !!inventory?.length || !!then?.points?.length) && (
+            <>
+              <span style={{ color: "#69e5c3" }}>■ Covered</span>
+              <span style={{ color: "#ffaf62" }}>■ Near limit</span>
+              <span style={{ color: "#ff7777" }}>■ Beyond limit</span>
+              <span style={{ color: "#c598ff" }}>
+                ■ {ceiling ? "Uncovered" : "Unreachable"}
+              </span>
+              {!!lost.size && (
+                <span style={{ color: "#ff80b9" }}>■ Lost in B</span>
+              )}
+            </>
+          )}
         </div>
       )}
       {side &&
@@ -371,16 +400,59 @@ export default function StudyPanel({
         createPortal(
           <section className="equipment-panel" aria-label="Plan guidance">
             <button className="back-faults" onClick={() => select("faults")}>
-              ← Plan faults · {problems} flagged
+              ← Plan faults
             </button>
             <h2>{names[mode]}</h2>
             <p>
               {mode === "travel"
-                ? "Follow the yellow arrows from Start to the nearest reachable exit."
+                ? exits.length
+                  ? "Routes end at exits marked in your plan. Confirm each one leads outside."
+                  : "No exit is marked. Add an exit to the plan or map the exit layer before checking routes."
                 : ceiling
-                  ? "These locations aim to cover the ceiling evenly within each room."
-                  : "We look near walls, avoid door swings and favor spots more people can reach with a shorter walk."}
+                  ? "Try the suggested layout or place a sprinkler on the roof. Existing sprinklers stay in place."
+                  : "Choose a spot or try the full layout. Agnes will keep access to the units you add clear."}
             </p>
+            {mode === "travel" && !!exits.length && (
+              <section className="exit-list">
+                {exits.map((e) => {
+                  const pt =
+                    e.geometry.kind === "point" ? e.geometry.coordinates : null;
+                  const door =
+                    pt &&
+                    plan.elements.find((d) => {
+                      if (d.type !== "door" || d.geometry.kind !== "linestring")
+                        return false;
+                      const a = d.geometry.coordinates[0],
+                        b =
+                          d.geometry.coordinates[
+                            d.geometry.coordinates.length - 1
+                          ];
+                      return (
+                        Math.hypot(
+                          (a[0] + b[0]) / 2 - pt[0],
+                          (a[1] + b[1]) / 2 - pt[1],
+                        ) < 1e-6
+                      );
+                    });
+                  return (
+                    <div key={e.id}>
+                      <b>{e.id}</b> {pt && "(" + pt.join(", ") + " m)"}
+                      <p>
+                        {e.source_ref?.layer
+                          ? "Mapped from layer " + e.source_ref.layer
+                          : "Marked as an exit in the uploaded plan."}{" "}
+                        {door?.properties.connects &&
+                          "This door connects " +
+                            door.properties.connects
+                              .map((id) => room(plan, id))
+                              .join(" and ") +
+                            ". Check this marker before relying on the route."}
+                      </p>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
             {error && (
               <div role="alert">
                 {error} <button onClick={() => reload(retry + 1)}>Retry</button>
@@ -392,9 +464,105 @@ export default function StudyPanel({
               <>
                 {equipment && inventory == null && (
                   <p className="planning-note">
-                    No {label} data supplied. Gold markers show possible
-                    locations. Check what’s installed first.
+                    No {label} data supplied. Check what is installed before
+                    using these suggestions.
                   </p>
+                )}
+                {equipment && now.cells.length > 0 && (
+                  <div className="coverage-summary">
+                    <div>
+                      <span>
+                        {inventory == null
+                          ? "Assuming none installed"
+                          : history.length
+                            ? "Your draft"
+                            : "Saved plan"}
+                      </span>
+                      <b>
+                        {now.cells.length - now.outside} / {now.cells.length}
+                      </b>
+                    </div>
+                    {!!hints.length && (
+                      <div>
+                        <span>With all suggestions</span>
+                        <b>
+                          {now.cells.length - remaining} / {now.cells.length}
+                        </b>
+                      </div>
+                    )}
+                    <small>
+                      {ceiling
+                        ? "Ceiling samples within reach"
+                        : "Floor samples within " +
+                          now.limit +
+                          " m walking distance"}
+                    </small>
+                  </div>
+                )}
+                {mode === "ext" && !!hints.length && (
+                  <>
+                    <p>
+                      {(now.components ?? 0) > 1
+                        ? "The floor splits into " +
+                          now.components +
+                          " areas with no clear walk between them at 0.90 m width. Each needs separate access."
+                        : "These locations reach the most additional floor samples at each step."}
+                    </p>
+                    <details className="method">
+                      <summary>How were these spots chosen?</summary>
+                      <p>
+                        We tested {now.tested ?? "available"} locations near
+                        room and corridor edges on a {current.step} m grid. We
+                        skip door swings and points within 1 m of doors and
+                        exits.
+                      </p>
+                      <p>
+                        For each spot we find the shortest walks around
+                        obstacles. We choose the spot reaching the most new
+                        samples within {now.limit} m. Ties favor the shortest
+                        worst walk, then the shortest total walk. We repeat for
+                        the remaining gaps. These are estimates from a limited
+                        search.
+                      </p>
+                    </details>
+                  </>
+                )}
+                {ceiling && now.rooms && now.rooms.length > 0 && (
+                  <details className="method">
+                    <summary>Coverage by room</summary>
+                    {now.rooms.map((row) => {
+                      const after = now.projected?.rooms.find(
+                        (x) => x.id === row.id,
+                      );
+                      return (
+                        <p key={row.id}>
+                          <b>{room(plan, row.id)}</b> &middot; {row.heads} in
+                          place{" "}
+                          {after &&
+                            " + " + (after.heads - row.heads) + " suggested"}
+                          <br />
+                          {row.outside} uncovered samples{" "}
+                          {after && " → " + after.outside + " with suggestions"}
+                        </p>
+                      );
+                    })}
+                    <p>
+                      We check a {current.step} m grid using a {s.radius} m
+                      radius, a {s.wall_limit} m edge limit and {s.area} m² per
+                      sprinkler. Walls block coverage. Existing heads stay
+                      fixed.
+                    </p>
+                  </details>
+                )}
+                {!!now.projected?.conflicts.length && (
+                  <details className="method" open>
+                    <summary>
+                      Still needs attention after adding locations
+                    </summary>
+                    {now.projected.conflicts.map((c, i) => (
+                      <p key={i}>{c}</p>
+                    ))}
+                  </details>
                 )}
                 {equipment && hints.length > 0 && (
                   <section className="suggestions">
@@ -402,12 +570,12 @@ export default function StudyPanel({
                       {hints.length} suggested{" "}
                       {hints.length === 1 ? "location" : "locations"}
                     </h3>
-                    <p>
-                      {remaining === 0
-                        ? "Try the layout to see whether it closes the gaps."
-                        : remaining +
-                          " sampled points may still be out of reach."}
-                    </p>
+                    {remaining > 0 && (
+                      <p>
+                        {remaining} samples still out of reach. Check the layout
+                        or adjust the limits.
+                      </p>
+                    )}
                     <button
                       className="apply-layout"
                       onClick={() => add(hints.map((h) => h.point))}
@@ -433,7 +601,21 @@ export default function StudyPanel({
                             {room(plan, h.space)}
                             <small>
                               {h.point.map((x) => x.toFixed(2)).join(", ")} m ·{" "}
-                              {h.gain} points
+                              {h.gain}{" "}
+                              {ceiling
+                                ? "ceiling samples"
+                                : "new floor samples"}
+                            </small>
+                            <small>
+                              {h.areas &&
+                                "Serves " +
+                                  h.areas
+                                    .map((id) => room(plan, id))
+                                    .join(" and ")}
+                              {h.longest != null &&
+                                " · Longest walk " +
+                                  h.longest.toFixed(2) +
+                                  " m"}
                             </small>
                           </span>
                           <em>Try</em>
@@ -447,21 +629,28 @@ export default function StudyPanel({
                     {!now.cells.length
                       ? "No areas selected"
                       : now.outside
-                        ? "No further suitable point found. Check the layout."
+                        ? "Some samples remain out of reach. Adjust the layout or check the limits."
                         : now.conflicts?.length
                           ? "Coverage reached. Check spacing below."
                           : "All sampled points covered"}
                   </strong>
                 )}
-                {(!equipment || inventory != null) && (
+                {(!equipment ||
+                  (inventory != null &&
+                    (!ceiling ||
+                      earlier ||
+                      !!now.conflicts?.length ||
+                      !!current.missing_spaces.length))) && (
                   <div className="study-readout" aria-live="polite">
                     {prior && baseline && (
                       <p>A · {routeText(prior, baseline, layer)}</p>
                     )}
-                    <strong>
-                      {earlier ? "B · " : ""}
-                      {routeText(current, draft, layer)}
-                    </strong>
+                    {(!ceiling || earlier) && (
+                      <strong>
+                        {earlier ? "B · " : ""}
+                        {routeText(current, draft, layer)}
+                      </strong>
+                    )}
                     {!ceiling && (
                       <p>
                         {now.missing} unreachable floor points ·{" "}
@@ -473,12 +662,17 @@ export default function StudyPanel({
                         {lost.size} points lost coverage in B
                       </p>
                     )}
-                    {inventory != null &&
-                      now.conflicts?.map((c) => (
-                        <p key={c} className="loss">
-                          {c}
-                        </p>
-                      ))}
+                    {inventory != null && !!now.conflicts?.length && (
+                      <details className="method" open={!hints.length}>
+                        <summary>
+                          Current spacing and coverage notes (
+                          {now.conflicts.length})
+                        </summary>
+                        {now.conflicts.map((c, i) => (
+                          <p key={i}>{c}</p>
+                        ))}
+                      </details>
+                    )}
                     {now.minimum != null && (
                       <p>
                         Count lower bound · {now.minimum} at {now.rating}A
@@ -530,7 +724,7 @@ export default function StudyPanel({
                 </button>
               )}
             </div>
-            {notice && <p role="status">{notice}</p>}
+            {!error && notice && <p role="status">{notice}</p>}
             {(history.length > 0 || mode === "travel") && (
               <button
                 className="apply-layout"
@@ -645,7 +839,7 @@ export default function StudyPanel({
                       {num("wall_limit", "Perimeter reach (m)")}
                       <p>
                         Ceiling line-of-sight estimate. No hydraulic or code
-                        determination. Exclude spaces manually.
+                        determination. Choose the spaces to check.
                       </p>
                       {plan.elements
                         .filter((e) => ["room", "corridor"].includes(e.type))
@@ -653,16 +847,16 @@ export default function StudyPanel({
                           <label key={e.id}>
                             <input
                               type="checkbox"
-                              checked={s.exclude.includes(e.id)}
+                              checked={!s.exclude.includes(e.id)}
                               onChange={(ev) =>
                                 edit({
-                                  exclude: ev.target.checked
+                                  exclude: !ev.target.checked
                                     ? [...s.exclude, e.id]
                                     : s.exclude.filter((id) => id !== e.id),
                                 })
                               }
                             />
-                            Exclude {e.id}
+                            Include {room(plan, e.id)}
                           </label>
                         ))}
                     </>

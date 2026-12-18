@@ -7,7 +7,7 @@ import networkx as nx
 import numpy as np
 import shapely as sh
 from shapely.geometry import LineString, Point
-from shapely.ops import nearest_points, unary_union
+from shapely.ops import unary_union
 
 from backend.app.engine.applier import door_sweep
 from backend.app.engine.geometry import physical_shape
@@ -199,28 +199,7 @@ def analyze(layout, s, propose=False, start=None):
             raise ValueError("Use distinct extinguisher locations.")
         starts = []
         for xy in ext:
-            pt = Point(xy)
-            if nav.barriers.contains(pt):
-                raise ValueError(
-                    "An extinguisher point is inside a wall or obstruction."
-                )
-            valid = []
-            for key, region in nav.regions.items():
-                if not nav.spaces[key[0]].covers(pt) or pt.distance(region) > 0.8:
-                    continue
-                dest = nearest_points(region, pt)[0]
-                segment = LineString([pt, dest])
-                if pt.distance(dest) > 1e-8 and (
-                    not nav.spaces[key[0]].covers(segment)
-                    or segment.crosses(nav.barriers)
-                ):
-                    continue
-                valid.append((pt.distance(dest), key, dest))
-            if not valid:
-                raise ValueError(
-                    f"Unreachable extinguisher point {xy}. Place it inside the accessible side of its space."
-                )
-            gap, key, q = min(valid, key=lambda row: row[0])
+            gap, key, q = nav.station(xy)
             node = anchor(key, q)
             src = (("station", len(starts)), xy)
             graph.add_edge(src, node, weight=gap)
@@ -230,6 +209,13 @@ def analyze(layout, s, propose=False, start=None):
         coverage = distances(graph, starts, targets, limit, chosen)
         result["ext"] = {
             **coverage,
+            "components": sum(
+                1
+                for component in nx.connected_components(graph)
+                if not component.isdisjoint(target_set)
+            )
+            if (target_set := set(targets))
+            else 0,
             "points": ext,
             "minimum": minimum,
             "rating": rating,
@@ -278,6 +264,7 @@ def analyze(layout, s, propose=False, start=None):
                 n: nx.single_source_dijkstra_path_length(graph, n, cutoff=limit)
                 for n in pool[:128]
             }
+            result["ext"]["tested"] = len(paths)
             for _ in range(min(12, 50 - len(ext))):
                 if not missed:
                     break
@@ -290,7 +277,8 @@ def analyze(layout, s, propose=False, start=None):
                 best = max(paths, key=score, default=None)
                 if best is None:
                     break
-                reached = missed.intersection(paths.pop(best))
+                lengths = paths.pop(best)
+                reached = missed.intersection(lengths)
                 if not reached:
                     break
                 result["hints"].append(
@@ -299,6 +287,8 @@ def analyze(layout, s, propose=False, start=None):
                         "point": best[1],
                         "space": best[0][0],
                         "gain": len(reached),
+                        "areas": sorted({k[0][0] for k in reached}),
+                        "longest": max(lengths[k] for k in reached),
                     }
                 )
                 missed -= reached
@@ -309,6 +299,18 @@ def analyze(layout, s, propose=False, start=None):
         result["sprinkler"] = sprinklers(
             layout, nav, s, step, result["hints"] if propose else None
         )
+        proposed = [h["point"] for h in result["hints"] if h["kind"] == "heads"]
+        if proposed:
+            preview = sprinklers(
+                layout,
+                nav,
+                s.model_copy(update={"heads": [*s.heads, *proposed]}),
+                step,
+                None,
+            )
+            result["sprinkler"]["projected"] = {
+                k: preview[k] for k in ("outside", "conflicts", "rooms")
+            }
     if result["invalid_start"]:
         for k in ("travel", "ext"):
             if k in result:
@@ -328,10 +330,14 @@ def sprinklers(layout, nav, s, step, hints):
     cells = []
     conflicts = []
     used = set()
+    rooms = []
+    names = {e.id: getattr(e.properties, "name", None) or e.id for e in layout.elements}
     for key, g in nav.spaces.items():
-        if key in s.exclude:
-            continue
         room = g.difference(walls)
+        name = names[key]
+        if key in s.exclude:
+            used.update(i for i, p in enumerate(points) if room.contains(p))
+            continue
         if room.is_empty:
             continue
         pts = samples(room, step)
@@ -348,18 +354,24 @@ def sprinklers(layout, nav, s, step, hints):
             if d <= s.span:
                 neighbors.add_edge(i, j)
             if d < s.minimum:
-                conflicts.append(f"Heads {i + 1} and {j + 1} too close")
+                conflicts.append(
+                    f"{name} sprinklers {i + 1} and {j + 1} are too close. Allow {s.minimum:g} m between them."
+                )
         if local and not nx.is_connected(neighbors):
             conflicts.append(
-                f"{key} has separate groups at the {s.span} m neighbor limit"
+                f"{name} has separate groups. Keep neighboring sprinklers within {s.span:g} m."
             )
         if len(local) * s.area < room.area:
-            conflicts.append(f"{key} exceeds aggregate head area")
+            conflicts.append(
+                f"{name} needs at least {math.ceil(room.area / s.area)} sprinklers for {room.area:g} m² at {s.area:g} m² each."
+            )
         covered = np.full(len(pts), np.inf)
         for i in local:
             p = points[i]
             if room.boundary.distance(p) < s.offset:
-                conflicts.append(f"Head {i + 1} too close to wall")
+                conflicts.append(
+                    f"Move sprinkler {i + 1} at least {s.offset:g} m from the wall in {name}."
+                )
             rays = sh.linestrings([[p.coords[0], q] for q in pts])
             visible = sh.covers(room, rays)
             covered = np.minimum(covered, np.where(visible, sh.length(rays), np.inf))
@@ -367,13 +379,18 @@ def sprinklers(layout, nav, s, step, hints):
         limits = np.where(edge, min(s.radius, s.wall_limit), s.radius)
         missed = covered > limits
         if np.any(edge & (covered > s.wall_limit)):
-            conflicts.append(f"{key} has perimeter samples beyond {s.wall_limit} m")
+            conflicts.append(
+                f"Part of the {name} perimeter is more than {s.wall_limit:g} m from a sprinkler."
+            )
         covered = np.where(edge & missed & (covered <= s.radius), np.inf, covered)
         cells.extend(
             [*q, float(v) if math.isfinite(v) else None]
             for q, v in zip(pts, covered, strict=True)
         )
-        if hints is not None and missed.any():
+        rooms.append(
+            {"id": key, "heads": len(local), "outside": int(missed.sum()), "total": len(pts)}
+        )
+        if hints is not None and (missed.any() or len(local) * s.area < room.area):
             remaining = 100 - len(points) - sum(h["kind"] == "heads" for h in hints)
             additions = plan_heads(
                 room, s, pts, limits, missed, [points[i] for i in local], remaining
@@ -383,8 +400,11 @@ def sprinklers(layout, nav, s, step, hints):
                 for pt, gain in additions
             )
     if len(used) != len(points):
-        conflicts.append("Head outside reviewed spaces or in wall")
+        conflicts.append(
+            "A sprinkler is outside the ceiling or inside a wall. Undo the placement or remove it in settings."
+        )
     return {
+        "rooms": rooms,
         "points": s.heads,
         "cells": cells,
         "limit": s.radius,
@@ -407,10 +427,11 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
         ok = sh.covers(room, rays) & (sh.length(rays) <= limits[indices])
         return indices[ok]
 
-    if not existing and room.equals(sh.box(a, b, c, d)):
+    if room.equals(sh.box(a, b, c, d)):
+        capacity = remaining + len(existing)
         choices = []
-        for nx_ in range(1, remaining + 1):
-            for ny in range(1, remaining // nx_ + 1):
+        for nx_ in range(1, capacity + 1):
+            for ny in range(1, capacity // nx_ + 1):
                 dx, dy = w / nx_, h / ny
                 far = math.hypot(dx / 2, dy / 2)
                 if (
@@ -424,13 +445,46 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
                 if ny > 1 and not s.minimum <= dy <= s.span:
                     continue
                 choices.append((nx_ * ny, far, abs(dx - dy), nx_, ny))
-        if choices:
-            _, _, _, cols, rows = min(choices)
+        for _, _, _, cols, rows in sorted(choices):
             pts_grid = [
                 (a + (i + 0.5) * w / cols, b + (j + 0.5) * h / rows)
                 for i in range(cols)
                 for j in range(rows)
             ]
+            # Fill unoccupied slots around fixed heads. Verify actual distances
+            # after snapping, including perimeter samples, before accepting.
+            if existing:
+                fixed = [p.coords[0] for p in existing]
+                pts_grid = [
+                    q
+                    for q in pts_grid
+                    if all(math.dist(q, p) >= max(s.minimum, 0.01) for p in fixed)
+                ]
+                if (
+                    not pts_grid
+                    or len(pts_grid) > remaining
+                    or (len(pts_grid) + len(existing)) * s.area < room.area
+                ):
+                    continue
+                all_pts = fixed + pts_grid
+                neighbors = nx.Graph()
+                neighbors.add_nodes_from(all_pts)
+                neighbors.add_edges_from(
+                    (x, y)
+                    for x, y in combinations(all_pts, 2)
+                    if math.dist(x, y) <= s.span
+                )
+                if not nx.is_connected(neighbors):
+                    continue
+                if missed.any():
+                    xy = np.asarray(pts)[missed]
+                    if np.any(
+                        np.minimum.reduce(
+                            [np.hypot(xy[:, 0] - x, xy[:, 1] - y) for x, y in pts_grid]
+                        )
+                        > limits[missed]
+                    ):
+                        continue
             # Attribute shared samples to the closest proposed head.
             nearest = np.argmin(
                 [
@@ -440,9 +494,14 @@ def plan_heads(room, s, pts, limits, missed, existing, remaining):
                 axis=0,
             )
             return sorted(
-                [(p, int((nearest == i).sum())) for i, p in enumerate(pts_grid)],
+                [
+                    (p, int(((nearest == i) & missed).sum()))
+                    for i, p in enumerate(pts_grid)
+                ],
                 key=lambda x: -x[1],
             )
+    if not missed.any():
+        return []
     # Sample the whole ceiling, including covered points near uncovered edges.
     # Restrict the exact line-of-sight work on large plans.
     coords = np.asarray(pts)
