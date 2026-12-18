@@ -5,7 +5,6 @@ import uuid
 from collections.abc import Iterable
 from typing import overload
 
-import networkx as nx
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import nearest_points, unary_union
@@ -16,6 +15,7 @@ from backend.app.engine.geometry import (
     to_shapely,
     validate_geometry,
 )
+from backend.app.engine.navigation import Navigation
 from backend.app.engine.profiles import SAFEREV_DEMO_ILLUSTRATIVE_V1
 from backend.app.models.layout import (
     AssessmentOutcome,
@@ -1036,7 +1036,6 @@ def _evaluate_r03(
     geometry_config: GeometryConfig,
 ) -> RuleEvaluation:
     snap_tol = geometry_config.door_corridor_snap_tolerance_m
-    graph = nx.Graph()
     rooms = [e for e in layout.elements if e.type == "room" and e.properties.occupiable]
     if not rooms:
         return RuleEvaluation(
@@ -1048,81 +1047,14 @@ def _evaluate_r03(
         )
 
     exits = [e for e in layout.elements if e.type == "exit"]
-    obstacles = [g for _, g in _barriers(layout)]
-    corridor_parts: dict[str, list[tuple[str, BaseGeometry]]] = {}
-    for c in (e for e in layout.elements if e.type == "corridor"):
-        base = to_shapely(c.geometry)
-        free = (
-            base.difference(unary_union([g for g in obstacles if g.intersects(base)]))
-            if any(g.intersects(base) for g in obstacles)
-            else base
-        )
-        geoms = (
-            [free] if free.geom_type == "Polygon" else list(getattr(free, "geoms", []))
-        )
-        geoms = [
-            g
-            for g in geoms
-            if g.geom_type == "Polygon" and not g.is_empty and g.area > 1e-9
-        ]
-        geoms.sort(key=lambda g: (g.bounds, -g.area, g.centroid.x, g.centroid.y))
-        corridor_parts[c.id] = [
-            (c.id if len(geoms) == 1 else f"{c.id}__part_{i}", g)
-            for i, g in enumerate(geoms)
-        ]
-        graph.add_nodes_from(n for n, _ in corridor_parts[c.id])
-
-    for r in rooms:
-        graph.add_node(r.id)
-    for e in exits:
-        graph.add_node(e.id)
-
-    # Adjacent navigable components form continuous walking space.
-    all_parts = [(n, g) for parts in corridor_parts.values() for n, g in parts]
-    for i, (na, ga) in enumerate(all_parts):
-        for nb, gb in all_parts[i + 1 :]:
-            shared_boundary = ga.boundary.intersection(gb.boundary).length
-            if shared_boundary > 1e-9:
-                graph.add_edge(na, nb)
-
-    doors = [e for e in layout.elements if e.type == "door"]
-    for door in doors:
-        opening = to_shapely(door.geometry)
-        connected = list(door.properties.connects or ())
-        room_ids = [r.id for r in rooms if r.id in connected]
-        corridor_ids = [x for x in connected if x in corridor_parts]
-        for rid in room_ids:
-            room_geom = to_shapely(next(r.geometry for r in rooms if r.id == rid))
-            if opening.distance(room_geom) > snap_tol:
-                continue
-            for cid in corridor_ids:
-                for node, part in corridor_parts[cid]:
-                    if opening.distance(part) <= snap_tol:
-                        graph.add_edge(rid, node)
-
-    for exit_element in exits:
-        exit_geom = to_shapely(exit_element.geometry)
-        for node, part in all_parts:
-            if exit_geom.distance(part) <= snap_tol:
-                graph.add_edge(exit_element.id, node)
-
+    nav = Navigation(layout, snap_tol)
     exit_nodes = [e.id for e in exits]
-    findings: list[RuleFinding] = []
-    subjects: list[RuleSubjectResult] = []
+    findings = []
+    subjects = []
     for room in rooms:
-        reachable = any(nx.has_path(graph, room.id, exit_id) for exit_id in exit_nodes)
-        status = "PASS" if reachable else ("FAIL" if exit_nodes else "INDETERMINATE")
-        incomplete = any(
-            not d.properties.connects
-            or {
-                next((e.type for e in layout.elements if e.id == ref), None)
-                for ref in d.properties.connects
-            }
-            != {"corridor", "room"}
-            for d in doors
-        )
-        if incomplete and not reachable:
-            status = "INDETERMINATE"
+        status = nav.status(room.id) if exits else "INDETERMINATE"
+        incomplete = status == "INDETERMINATE" and bool(exits)
+        reachable = status == "PASS"
         severity = (
             "info" if reachable else ("critical" if status == "FAIL" else "warning")
         )
@@ -1132,15 +1064,27 @@ def _evaluate_r03(
             key,
             "EXIT_REACHABILITY",
             status,
-            [room.id, *exit_nodes],
+            [
+                room.id,
+                *exit_nodes,
+                *(
+                    [
+                        e.id
+                        for e in layout.elements
+                        if e.type in {"furniture", "equipment"} and e.properties.movable
+                    ]
+                    if not reachable
+                    else []
+                ),
+            ],
             None,
             None,
-            "Room has a connected path to an exit."
+            "Clearance components connect to an exit at the illustrative 0.90 m width."
             if reachable
             else (
                 "Door mapping is incomplete or unsupported."
                 if incomplete
-                else "No connected path from this occupiable room to any exit."
+                else "A 0.90 m clear connection to an exit could not be established for the whole room."
                 if exit_nodes
                 else "Layout contains no exit geometry."
             ),
@@ -1194,6 +1138,8 @@ def _derive_outcome(
     ):
         return "HIGH_EGRESS_VIOLATION"
 
+    if any(ev.status == "FAIL" for ev in evaluations):
+        return "SUPPLEMENTAL_FIRE_SAFETY_FINDINGS"
     if any(ev.status in {"INDETERMINATE", "NOT_EVALUATED"} for ev in evaluations):
         return "INCOMPLETE_REVIEW"
 
@@ -1220,6 +1166,113 @@ def _repaired_element_ids(
         if el.id in orig_by_id and el.geometry != orig_by_id[el.id]:
             repaired.add(el.id)
     return repaired
+
+
+def _study_rules(layout):
+    from backend.app.engine.study import analyze
+
+    config = layout.study
+
+    def evaluation(
+        code, measured, limit, description, unit="m", path=None, uncertain=False
+    ):
+        status = (
+            "INDETERMINATE"
+            if uncertain or measured is None
+            else "FAIL"
+            if measured > limit
+            else "PASS"
+        )
+        evidence = []
+        if path and len(path) > 1:
+            evidence = [
+                FindingEvidenceGeometry(
+                    role="walking_path",
+                    geometry=GeometrySpec(kind="linestring", coordinates=path),
+                    element_ids=[],
+                )
+            ]
+        f = _finding(
+            layout,
+            code + ":STUDY",
+            code,
+            status,
+            [],
+            measured,
+            limit,
+            description,
+            unit=unit,
+            evidence_geometry=evidence,
+        )
+        return RuleEvaluation(
+            rule_id=code,
+            status=status,
+            findings=[f],
+            subject_results=[
+                RuleSubjectResult(
+                    subject_id="STUDY", status=status, finding_keys=[f.finding_key]
+                )
+            ],
+            not_evaluated_reason=None,
+        )
+
+    try:
+        data = analyze(layout, config)
+    except ValueError as exc:
+        return [evaluation("STUDY", None, 0, str(exc))]
+    trip = data["travel"]
+    rows = [
+        evaluation(
+            "R05",
+            trip["maximum"],
+            config.travel,
+            f"Sampled exit travel at {data['step']} m resolution. {trip['missing']} samples lack a route.",
+            path=trip["route"],
+            uncertain=bool(trip["missing"] or data["missing_spaces"]),
+        )
+    ]
+    path = data["dead"]
+    length = None if path is None else LineString(path).length if path else 0
+    rows.append(
+        evaluation(
+            "R06",
+            length,
+            config.dead,
+            "Longest terminal branch on supplied corridor spines. Incomplete when axes are missing, obstructed or lack exit anchors.",
+            path=path,
+        )
+    )
+    if "ext" in data:
+        ext = data["ext"]
+        citation = {"us-a": "OSHA 1910.157(d)(2)", "custom": "User limit"}.get(
+            config.preset, "IS 2190:2024 Table 1 and 7.2.2"
+        )
+        shortage = max(0, (ext["minimum"] or 0) - len(ext["points"]))
+        rows.append(
+            evaluation(
+                "EXT",
+                ext["outside"] + shortage,
+                0,
+                f"{citation}. {ext['outside']} walk samples exceed {ext['limit']} m or lack access. Unit shortfall {shortage}. Ratings and individual area allocations require review.",
+                "count",
+                ext["route"],
+                bool(data["missing_spaces"]),
+            )
+        )
+    if "sprinkler" in data:
+        spray = data["sprinkler"]
+        rows.append(
+            evaluation(
+                "HEADS",
+                spray["outside"] + len(spray["conflicts"]),
+                0,
+                f"Illustrative ceiling geometry only. {spray['outside']} samples outside the line-of-sight radius. "
+                + " · ".join(spray["conflicts"]),
+                "count",
+                uncertain=not spray["cells"],
+            )
+        )
+    return rows
 
 
 def assess_layout(layout: LayoutDocument, profile: ProfileVersion) -> AssessmentResult:
@@ -1276,6 +1329,8 @@ def assess_layout(layout: LayoutDocument, profile: ProfileVersion) -> Assessment
             evaluations_by_id[rid] = _evaluate_r07(checked, profile.rule_config)
 
     ordered_evals = [evaluations_by_id[rid] for rid in profile.enabled_rule_ids]
+    if checked.study and not blocked_reason:
+        ordered_evals.extend(_study_rules(checked))
     all_findings = [f for ev in ordered_evals for f in ev.findings]
     outcome = _derive_outcome(ordered_evals, warnings)
 

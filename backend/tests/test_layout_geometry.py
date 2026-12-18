@@ -151,7 +151,12 @@ def test_zero_size_geometry_is_rejected(kind, coordinates):
             "units": "m",
             "source_units": "m",
             "unit_resolution_status": "DECLARED",
-            "transform": {"scale_factor_to_m": 1.0, "origin_offset_m": [0.0, 0.0], "rotation_deg": 0.0, "is_mirrored": False},
+            "transform": {
+                "scale_factor_to_m": 1.0,
+                "origin_offset_m": [0.0, 0.0],
+                "rotation_deg": 0.0,
+                "is_mirrored": False,
+            },
             "bounds": [0, 0, 3, 3],
             "warnings": [],
             "elements": [
@@ -194,7 +199,12 @@ def test_layout_upload_returns_422_for_repair_that_splits_geometry(
             "units": "m",
             "source_units": "m",
             "unit_resolution_status": "DECLARED",
-            "transform": {"scale_factor_to_m": 1.0, "origin_offset_m": [0.0, 0.0], "rotation_deg": 0.0, "is_mirrored": False},
+            "transform": {
+                "scale_factor_to_m": 1.0,
+                "origin_offset_m": [0.0, 0.0],
+                "rotation_deg": 0.0,
+                "is_mirrored": False,
+            },
             "bounds": [0, 0, 3, 3],
             "warnings": [],
             "elements": [
@@ -237,10 +247,14 @@ def test_c03_open_plan_passes_all_three_rules():
     )
     findings = run_all_rules(layout, default_rule_config())
     assert {finding.rule_id for finding in findings} == {
-        "CORRIDOR_CLEARANCE", "EXIT_OBSTRUCTION", "EXIT_REACHABILITY"
+        "CORRIDOR_CLEARANCE",
+        "EXIT_OBSTRUCTION",
+        "EXIT_REACHABILITY",
     }
     assert all(finding.status == "PASS" for finding in findings)
-    assert all(finding.layout_version_id == layout.layout_version_id for finding in findings)
+    assert all(
+        finding.layout_version_id == layout.layout_version_id for finding in findings
+    )
 
 
 def test_c03_revised_plan_reports_stable_corridor_and_exit_failures():
@@ -251,7 +265,7 @@ def test_c03_revised_plan_reports_stable_corridor_and_exit_failures():
     failing = {finding.finding_key for finding in findings if finding.status == "FAIL"}
     assert "CORRIDOR_CLEARANCE:CORR-01" in failing
     assert "EXIT_OBSTRUCTION:ROUTE-01:FURN-012" in failing
-    assert "EXIT_REACHABILITY:ROOM-01" not in failing
+    assert "EXIT_REACHABILITY:ROOM-01" in failing
     assert "EXIT_REACHABILITY:ROOM-02" not in failing
 
 
@@ -260,7 +274,9 @@ def test_exit_obstruction_uses_buffer_without_revision_epsilon():
         (FIXTURES / "c03_vB.json").read_text(encoding="utf-8-sig")
     )
     # Route/furniture gap is exactly zero in this fixture; any positive buffer fails.
-    findings = run_single_rule(layout, "EXIT_OBSTRUCTION", default_rule_config(exit_route_buffer_m=0.001))
+    findings = run_single_rule(
+        layout, "EXIT_OBSTRUCTION", default_rule_config(exit_route_buffer_m=0.001)
+    )
     assert findings[0].status == "FAIL"
     assert findings[0].measured_value == 0
 
@@ -274,7 +290,7 @@ def test_rules_do_not_change_the_input_layout():
     assert layout.model_dump(mode="json") == before
 
 
-def test_r03_reachability_does_not_apply_r08_door_width_threshold():
+def test_r03_rejects_a_portal_narrower_than_body_width():
     layout = LayoutDocument.model_validate(
         {
             "layout_version_id": "r03-no-r08-width",
@@ -310,7 +326,10 @@ def test_r03_reachability_does_not_apply_r08_door_width_threshold():
                 {
                     "id": "DOOR-NARROW",
                     "type": "door",
-                    "geometry": {"kind": "linestring", "coordinates": [[4, 1.7], [4, 2.3]]},
+                    "geometry": {
+                        "kind": "linestring",
+                        "coordinates": [[4, 1.7], [4, 2.3]],
+                    },
                     "properties": {"width_m": 0.60, "connects": ["ROOM-01", "CORR-01"]},
                 },
                 {
@@ -325,11 +344,10 @@ def test_r03_reachability_does_not_apply_r08_door_width_threshold():
     findings = run_single_rule(layout, "EXIT_REACHABILITY", default_rule_config())
     assert len(findings) == 1
     assert findings[0].finding_key == "EXIT_REACHABILITY:ROOM-01"
-    assert findings[0].status == "PASS"
+    assert findings[0].status == "FAIL"
 
     # Even if a legacy RuleConfig supplies min_door_width_m, R03 ignores it.
     findings_with_legacy = run_single_rule(
         layout, "EXIT_REACHABILITY", default_rule_config(min_door_width_m=0.85)
     )
-    assert findings_with_legacy[0].status == "PASS"
-
+    assert findings_with_legacy[0].status == "FAIL"

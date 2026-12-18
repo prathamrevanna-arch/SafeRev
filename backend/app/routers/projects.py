@@ -338,3 +338,28 @@ def import_dxf_upload(project_id: str, payload: DxfImportRequest):
         "layout": normalized.model_dump(mode="json"),
         "warnings": all_warnings,
     }
+
+
+@router.post("/study")
+def preview_study(
+    layout: LayoutDocument, x: float | None = None, y: float | None = None
+):
+    from backend.app.engine.study import analyze
+
+    if layout.study is None:
+        raise HTTPException(422, "Select study inputs")
+    try:
+        normalized, _ = validate_geometry(layout)
+        if normalized.unit_resolution_status == "UNRESOLVED":
+            raise ValueError("Confirm units first")
+        import math
+
+        if (x is None) != (y is None) or (
+            x is not None and not (math.isfinite(x) and math.isfinite(y))
+        ):
+            raise ValueError("Select a valid point on the plan.")
+        return analyze(
+            normalized, layout.study, True, (x, y) if x is not None else None
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

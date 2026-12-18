@@ -65,7 +65,10 @@ def _base_layout(
                 {
                     "id": "DOOR-01",
                     "type": "door",
-                    "geometry": {"kind": "linestring", "coordinates": [[4, 1.5], [4, 2.5]]},
+                    "geometry": {
+                        "kind": "linestring",
+                        "coordinates": [[4, 1.5], [4, 2.5]],
+                    },
                     "properties": {"connects": ["ROOM-01", "CORR-01"]},
                 },
                 {
@@ -144,7 +147,7 @@ def test_analysis_runs_evaluates_exact_five_demo_rules_via_api(tmp_path, monkeyp
     by_rule = {ev.rule_id: ev for ev in assessment.rule_evaluations}
     assert by_rule["R01"].status == "PASS"
     assert by_rule["R02"].status == "PASS"
-    assert by_rule["R03"].status == "PASS"
+    assert by_rule["R03"].status == "FAIL"
     assert by_rule["R04"].status == "FAIL"
     assert by_rule["R07"].status == "FAIL"
 
@@ -167,12 +170,17 @@ def test_r01_unknown_and_unresolved_units_produce_indeterminate_and_block_depend
 
     assert result.outcome == "INCOMPLETE_REVIEW"
     assert by_rule["R01"].status == "INDETERMINATE"
-    assert by_rule["R01"].findings[0].finding_key == "UNITS_VALIDATION:UNRESOLVED_SOURCE_UNITS"
+    assert (
+        by_rule["R01"].findings[0].finding_key
+        == "UNITS_VALIDATION:UNRESOLVED_SOURCE_UNITS"
+    )
     assert by_rule["R01"].findings[0].unit == "count"
     assert by_rule["R02"].status == "PASS"
     for blocked in ("R03", "R04", "R07"):
         assert by_rule[blocked].status == "NOT_EVALUATED"
-        assert by_rule[blocked].not_evaluated_reason == "BLOCKED_BY_R01_UNRESOLVED_UNITS"
+        assert (
+            by_rule[blocked].not_evaluated_reason == "BLOCKED_BY_R01_UNRESOLVED_UNITS"
+        )
 
 
 def test_r01_invalid_scale_and_out_of_bounds_extent_produce_invalid_input_blocked():
@@ -219,7 +227,9 @@ def test_r02_valid_small_area_failure_and_422_repair_area_policy(tmp_path, monke
                 "type": "furniture",
                 "geometry": {
                     "kind": "polygon",
-                    "coordinates": [[[1, 1], [1.05, 1], [1.05, 1.05], [1, 1.05], [1, 1]]],
+                    "coordinates": [
+                        [[1, 1], [1.05, 1], [1.05, 1.05], [1, 1.05], [1, 1]]
+                    ],
                 },
             }
         ],
@@ -234,7 +244,9 @@ def test_r02_valid_small_area_failure_and_422_repair_area_policy(tmp_path, monke
         == "GEOMETRY_VALIDATION:FURN-TINY:BELOW_MIN_POLYGON_AREA"
     )
     for blocked_rule in ("R03", "R04", "R07"):
-        ev = next(item for item in res_tiny.rule_evaluations if item.rule_id == blocked_rule)
+        ev = next(
+            item for item in res_tiny.rule_evaluations if item.rule_id == blocked_rule
+        )
         assert ev.status == "NOT_EVALUATED"
         assert ev.not_evaluated_reason == "BLOCKED_BY_R02_INVALID_GEOMETRY"
 
@@ -262,7 +274,15 @@ def test_r02_valid_small_area_failure_and_422_repair_area_policy(tmp_path, monke
                     "geometry": {
                         "kind": "polygon",
                         "coordinates": [
-                            [[0, 0], [10, 0], [10, 10], [8, 10], [10, 8], [0, 8], [0, 0]]
+                            [
+                                [0, 0],
+                                [10, 0],
+                                [10, 10],
+                                [8, 10],
+                                [10, 8],
+                                [0, 8],
+                                [0, 0],
+                            ]
                         ],
                     },
                 }
@@ -278,7 +298,10 @@ def test_r02_valid_small_area_failure_and_422_repair_area_policy(tmp_path, monke
     pid = client.post("/api/v1/projects", json={"name": "R02 422"}).json()["project_id"]
     bad_upload = client.post(
         f"/api/v1/projects/{pid}/layouts",
-        json={"version_label": "B", "layout_document": high_drift.model_dump(mode="json")},
+        json={
+            "version_label": "B",
+            "layout_document": high_drift.model_dump(mode="json"),
+        },
     )
     assert bad_upload.status_code == 422
 
@@ -339,7 +362,13 @@ def test_r04_between_sample_pinch_and_r07_nearest_route_tie_break():
                 "geometry": {
                     "kind": "polygon",
                     "coordinates": [
-                        [[5.55, 1.8], [5.65, 1.8], [5.65, 2.2], [5.55, 2.2], [5.55, 1.8]]
+                        [
+                            [5.55, 1.8],
+                            [5.65, 1.8],
+                            [5.65, 2.2],
+                            [5.55, 2.2],
+                            [5.55, 1.8],
+                        ]
                     ],
                 },
             },

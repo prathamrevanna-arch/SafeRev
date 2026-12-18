@@ -3,7 +3,13 @@ import * as T from "three";
 import { assets, build, initial, type View } from "./scene";
 import type { LayoutDocument, RuleFinding } from "../contracts/schema";
 import "./viewer.css";
+import type { Overlay } from "./StudyPanel";
 type Props = {
+  studyMode?: boolean;
+  roof?: boolean;
+  overlayData?: Overlay;
+  previousData?: Overlay;
+  onPlace?: (p: [number, number]) => void;
   layout: LayoutDocument;
   findings: RuleFinding[];
   focus?: string;
@@ -15,6 +21,9 @@ function Frame({
   layout,
   findings,
   focus = "",
+  overlayData,
+  onPlace,
+  roof,
   view,
   bounds,
   ghost,
@@ -53,10 +62,20 @@ function Frame({
       );
     }
   }, []);
+  const camera = useRef<T.OrthographicCamera | null>(null);
   const scene = useRef<ReturnType<typeof build> | null>(null);
   useEffect(() => {
     if (!models) return;
-    const model = build(layout, findings, focus, view, models, ghost);
+    const model = build(
+      layout,
+      findings,
+      focus,
+      view,
+      models,
+      ghost,
+      overlayData,
+      roof,
+    );
     scene.current = model;
     return () => {
       model.dispose();
@@ -72,6 +91,8 @@ function Frame({
     view.height,
     view.thickness,
     ghost,
+    overlayData,
+    roof,
   ]);
   useEffect(() => {
     const el = ref.current!,
@@ -85,7 +106,7 @@ function Frame({
       const [a, b, c, d] = bounds,
         mid = new T.Vector3(
           (a + c) / 2,
-          view.solid ? view.height * 0.38 : 0.48,
+          roof ? view.height * 0.54 : view.solid ? view.height * 0.38 : 0.48,
           -(b + d) / 2,
         );
       const { az, elevation: e } = view;
@@ -107,13 +128,14 @@ function Frame({
       const sh =
         (Math.abs(Math.sin(az)) * (c - a) + Math.abs(Math.cos(az)) * (d - b)) *
           Math.sin(e) +
-        Math.cos(e) * (view.solid ? view.height : 2);
+        Math.cos(e) * (roof ? view.height + 1 : view.solid ? view.height : 2);
       const k = (Math.max(sw / w, sh / h) * 1.14) / view.zoom;
       cam.left = (-0.5 - view.x) * w * k;
       cam.right = (0.5 - view.x) * w * k;
       cam.top = (0.5 + view.y) * h * k;
       cam.bottom = (-0.5 + view.y) * h * k;
       cam.updateProjectionMatrix();
+      camera.current = cam;
       r.setSize(w, h, false);
       r.render(model.scene, cam);
       el.querySelectorAll(".sr-label").forEach((x) => x.remove());
@@ -155,13 +177,38 @@ function Frame({
   return (
     <div
       ref={ref}
-      className="sr-frame"
+      className={"sr-frame" + (onPlace ? " can-place" : "")}
       aria-label={title}
+      data-roof={!!roof}
       onPointerDown={(ev) => {
         ev.currentTarget.setPointerCapture(ev.pointerId);
         drag.current = { x: ev.clientX, y: ev.clientY, v: view };
       }}
-      onPointerUp={() => (drag.current = null)}
+      onPointerUp={(ev) => {
+        const start = drag.current;
+        drag.current = null;
+        if (
+          !start ||
+          !camera.current ||
+          !onPlace ||
+          Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5
+        )
+          return;
+        const rect = ev.currentTarget.getBoundingClientRect(),
+          ray = new T.Raycaster();
+        ray.setFromCamera(
+          new T.Vector2(
+            (2 * (ev.clientX - rect.left)) / rect.width - 1,
+            1 - (2 * (ev.clientY - rect.top)) / rect.height,
+          ),
+          camera.current,
+        );
+        const p = ray.ray.intersectPlane(
+          new T.Plane(new T.Vector3(0, 1, 0), roof ? -view.height : 0),
+          new T.Vector3(),
+        );
+        if (p) onPlace([+p.x.toFixed(2), -Number(p.z.toFixed(2))]);
+      }}
       onPointerCancel={() => (drag.current = null)}
       onPointerMove={(ev) => {
         const start = drag.current;
@@ -196,24 +243,53 @@ export default function PlanViewer({
   baseline,
   focus,
   candidate,
+  overlayData,
+  previousData,
+  studyMode,
+  roof,
+  onPlace,
 }: Props) {
   const [view, set] = useState(initial),
     [overlay, toggle] = useState(false);
-  const change = (v: Partial<View>) => set((old) => ({ ...old, ...v }));
+  const [first, setFirst] = useState(initial);
+  const [active, activate] = useState<"A" | "B">("B");
+  const editingA = earlier && !overlay && active === "A";
+  const selectedView = editingA ? first : view;
+  const change = (v: Partial<View>) =>
+    (editingA ? setFirst : set)((old) => ({ ...old, ...v }));
+  const moveA = (v: Partial<View>) => {
+    activate("A");
+    setFirst((old) => ({ ...old, ...v }));
+  };
+  const moveB = (v: Partial<View>) => {
+    activate("B");
+    set((old) => ({ ...old, ...v }));
+  };
   const bounds = layout.bounds.map((n, i) =>
     earlier ? (i < 2 ? Math.min : Math.max)(n, earlier.bounds[i]) : n,
   );
-  const common = { view, bounds, change, focus };
+  const common = { bounds, focus, roof };
   const selected = findings.find((f) => f.finding_key === focus);
   return (
     <div className="sr-viewer">
       <div className="sr-tools">
+        {earlier && !overlay && (
+          <select
+            className="camera-select"
+            aria-label="Camera controls for"
+            value={active}
+            onChange={(e) => activate(e.target.value as "A" | "B")}
+          >
+            <option value="A">{candidate ? "Current" : "Plan A"}</option>
+            <option value="B">{candidate ? "Candidate" : "Plan B"}</option>
+          </select>
+        )}
         <button
           onClick={() =>
             change({
               ...initial,
-              height: view.height,
-              thickness: view.thickness,
+              height: selectedView.height,
+              thickness: selectedView.thickness,
             })
           }
         >
@@ -226,13 +302,15 @@ export default function PlanViewer({
         </button>
         <button
           aria-label="Zoom out"
-          onClick={() => change({ zoom: Math.max(0.35, view.zoom / 1.3) })}
+          onClick={() =>
+            change({ zoom: Math.max(0.35, selectedView.zoom / 1.3) })
+          }
         >
           −
         </button>
         <button
           aria-label="Zoom in"
-          onClick={() => change({ zoom: Math.min(8, view.zoom * 1.3) })}
+          onClick={() => change({ zoom: Math.min(8, selectedView.zoom * 1.3) })}
         >
           +
         </button>
@@ -241,12 +319,14 @@ export default function PlanViewer({
             {overlay ? "Split" : "Overlay"}
           </button>
         )}
-        <button onClick={() => change({ solid: !view.solid })}>
-          {view.solid ? "Cutaway" : "Full walls"}
-        </button>
+        {!roof && (
+          <button onClick={() => change({ solid: !selectedView.solid })}>
+            {selectedView.solid ? "Cutaway" : "Full walls"}
+          </button>
+        )}
         <button
-          aria-pressed={view.labels}
-          onClick={() => change({ labels: !view.labels })}
+          aria-pressed={selectedView.labels}
+          onClick={() => change({ labels: !selectedView.labels })}
         >
           Labels
         </button>
@@ -254,29 +334,32 @@ export default function PlanViewer({
           <summary>Dimensions</summary>
           <div>
             <label>
-              Wall height {view.height.toFixed(1)} m
+              {roof ? "Roof height" : "Wall height"}{" "}
+              {selectedView.height.toFixed(1)} m
               <input
                 type="range"
                 min=".5"
                 max="8"
                 step=".1"
-                value={view.height}
+                value={selectedView.height}
                 onChange={(e) =>
                   change({ height: +e.target.value, solid: true })
                 }
               />
             </label>
-            <label>
-              Illustrative thickness {view.thickness.toFixed(2)} m
-              <input
-                type="range"
-                min=".04"
-                max=".6"
-                step=".01"
-                value={view.thickness}
-                onChange={(e) => change({ thickness: +e.target.value })}
-              />
-            </label>
+            {!roof && (
+              <label>
+                Illustrative thickness {selectedView.thickness.toFixed(2)} m
+                <input
+                  type="range"
+                  min=".04"
+                  max=".6"
+                  step=".01"
+                  value={selectedView.thickness}
+                  onChange={(e) => change({ thickness: +e.target.value })}
+                />
+              </label>
+            )}
             <p>
               Display only. Where no walls are supplied, partitions follow room
               and corridor boundaries. Edit actual wall widths under Plan
@@ -288,6 +371,9 @@ export default function PlanViewer({
       {earlier && !overlay && (
         <Frame
           {...common}
+          view={first}
+          change={moveA}
+          overlayData={previousData}
           layout={earlier}
           findings={baseline ?? []}
           title={candidate ? "Current" : "A · Earlier"}
@@ -295,6 +381,10 @@ export default function PlanViewer({
       )}
       <Frame
         {...common}
+        view={view}
+        change={moveB}
+        overlayData={overlayData}
+        onPlace={onPlace}
         layout={layout}
         findings={findings}
         ghost={overlay ? earlier : undefined}
@@ -307,11 +397,15 @@ export default function PlanViewer({
         }
       />
       <div className="sr-key">
-        <span style={{ color: "#ff7875" }}>● Failure</span>
-        <span style={{ color: "#ffbd65" }}>◆ Incomplete</span>
-        <span style={{ color: "#73dcca" }}>Exit route</span>
+        {!studyMode && (
+          <>
+            <span style={{ color: "#ff7875" }}>● Failure</span>
+            <span style={{ color: "#ffbd65" }}>◆ Incomplete</span>
+            <span style={{ color: "#73dcca" }}>Exit route</span>
+          </>
+        )}
         {overlay && earlier && <span>Blue · earlier</span>}
-        <span>Drag to orbit · Shift + drag to pan</span>
+        <span>Drag a plan to rotate it · Shift + drag to pan</span>
       </div>
       {selected && (
         <div className="sr-key">

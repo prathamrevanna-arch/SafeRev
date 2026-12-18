@@ -34,7 +34,7 @@ export function PlanDetails({
       ),
     }));
   const spaces = draft.elements.filter((e) =>
-    ["room", "corridor"].includes(e.type),
+    ["room", "corridor", "exit"].includes(e.type),
   );
   const pref = (patch: Partial<Preferences>) => set({ ...prefs, ...patch });
   function save() {
@@ -147,9 +147,9 @@ export function PlanDetails({
             />
           </label>
           <p>
-            Search tries translations into rooms, keeps orientation and never
-            removes items. Access is measured along negative Y. Text preferences
-            guide ranking only.
+            Search checks moves and quarter turns. Set the front face below
+            (default south) and save before searching. Text preferences guide
+            ranking only.
           </p>
         </div>
       </details>
@@ -160,6 +160,60 @@ export function PlanDetails({
         {draft.elements.map(({ id, type, geometry, properties: p }) => (
           <div className="sr-options" key={id}>
             <b>{id}</b> {type}
+            {type === "door" && (
+              <>
+                <label>
+                  Hinge
+                  <select
+                    value={p.hinge ?? ""}
+                    onChange={(e) =>
+                      edit(id, {
+                        hinge: (e.target.value ||
+                          null) as ElementProperties["hinge"],
+                      })
+                    }
+                  >
+                    <option value="">Unknown</option>
+                    <option value="start">Start</option>
+                    <option value="end">End</option>
+                  </select>
+                </label>
+                <label>
+                  Swing from hinge
+                  <select
+                    value={p.swing_side ?? ""}
+                    onChange={(e) =>
+                      edit(id, {
+                        swing_side: (e.target.value ||
+                          null) as ElementProperties["swing_side"],
+                      })
+                    }
+                  >
+                    <option value="">Unknown</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {["furniture", "equipment"].includes(type) && (
+              <label>
+                Front face
+                <select
+                  value={p.front_face ?? "S"}
+                  onChange={(e) =>
+                    edit(id, {
+                      front_face: e.target
+                        .value as ElementProperties["front_face"],
+                    })
+                  }
+                >
+                  {["N", "E", "S", "W"].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {type === "door" &&
               [0, 1].map((i) => (
                 <label key={i}>

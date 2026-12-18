@@ -41,6 +41,30 @@ def _require_finite(name: str, value: float | None) -> float:
     return float(value)
 
 
+def door_sweep(e):
+    from shapely.geometry import Polygon
+
+    p = e.properties
+    if e.geometry.kind != "linestring" or not p.hinge or not p.swing_side:
+        return None
+    a, b = e.geometry.coordinates[0], e.geometry.coordinates[-1]
+    if p.hinge == "end":
+        a, b = b, a
+    angle = math.atan2(b[1] - a[1], b[0] - a[0])
+    radius = math.dist(a, b)
+    sign = 1 if p.swing_side == "left" else -1
+    angles = [angle + sign * math.pi * i / 64 for i in range(33)]
+    return Polygon(
+        [
+            a,
+            *[
+                (a[0] + radius * math.cos(t), a[1] + radius * math.sin(t))
+                for t in angles
+            ],
+        ]
+    ).buffer(0.002)
+
+
 def _validate_movable_candidate(
     layout: LayoutDocument,
     target_id: str,
@@ -69,11 +93,26 @@ def _validate_movable_candidate(
         for element in layout.elements
         if element.id != target_id
         and element.type in _COLLISION_TYPES
-        and physical_shape(element).intersects(candidate)
+        and (
+            physical_shape(element).intersects(candidate)
+            or (
+                element.type == "door"
+                and (arc := door_sweep(element)) is not None
+                and arc.intersects(candidate)
+            )
+        )
     )
     if collisions:
-        return "Candidate geometry overlaps another plan element: " + ", ".join(collisions)
+        return "Candidate geometry overlaps another plan element: " + ", ".join(
+            collisions
+        )
     return None
+
+
+def turn(face, angle):
+    if angle % 90:
+        return None
+    return "SENW"[("SENW".index(face or "S") + int(angle / 90)) % 4]
 
 
 def apply_proposal(
@@ -111,7 +150,7 @@ def apply_proposal(
 
     try:
         if action.action == "move_element":
-            if err := _has_extra_params(action, {"dx", "dy"}):
+            if err := _has_extra_params(action, {"dx", "dy", "angle_deg"}):
                 return ApplyResult(valid=False, error=err)
             dx = _require_finite("dx", action.dx)
             dy = _require_finite("dy", action.dy)
@@ -120,7 +159,17 @@ def apply_proposal(
                     valid=False,
                     error="move_element displacement (dx, dy) cannot be zero",
                 )
-            moved = translate(to_shapely(target.geometry), xoff=dx, yoff=dy)
+            shape = to_shapely(target.geometry)
+            if action.angle_deg:
+                if action.angle_deg not in {90, 180, 270}:
+                    return ApplyResult(
+                        valid=False, error="Combined move requires a quarter turn."
+                    )
+                shape = rotate(shape, action.angle_deg, origin="centroid")
+                target.properties.front_face = turn(
+                    target.properties.front_face, action.angle_deg
+                )
+            moved = translate(shape, xoff=dx, yoff=dy)
             target.geometry = from_shapely(moved)
 
         elif action.action == "rotate_element":
@@ -139,11 +188,15 @@ def apply_proposal(
                 use_radians=False,
             )
             target.geometry = from_shapely(rotated)
+            target.properties.front_face = turn(target.properties.front_face, angle_deg)
 
         elif action.action == "remove_element":
             if err := _has_extra_params(action, set()):
                 return ApplyResult(valid=False, error=err)
-            if target.type not in _MOVABLE_PLAN_TYPES or target.properties.movable is not True:
+            if (
+                target.type not in _MOVABLE_PLAN_TYPES
+                or target.properties.movable is not True
+            ):
                 return ApplyResult(
                     valid=False,
                     error=f"Element '{target.id}' is not movable and cannot be removed",
@@ -164,7 +217,9 @@ def apply_proposal(
             )
 
         else:
-            return ApplyResult(valid=False, error=f"Unsupported action: {action.action}")
+            return ApplyResult(
+                valid=False, error=f"Unsupported action: {action.action}"
+            )
 
     except (ValueError, GeometryValidationError) as exc:
         return ApplyResult(valid=False, error=str(exc))
@@ -179,7 +234,9 @@ def apply_proposal(
             (el for el in validated.elements if el.id == action.element_id), None
         )
         if validated_target is None:
-            return ApplyResult(valid=False, error="The edited element disappeared during validation.")
+            return ApplyResult(
+                valid=False, error="The edited element disappeared during validation."
+            )
         candidate_error = _validate_movable_candidate(
             validated,
             validated_target.id,

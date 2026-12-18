@@ -95,6 +95,9 @@ class GeometrySpec(BaseModel):
 
 class ElementProperties(BaseModel):
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
+    front_face: Literal["N", "E", "S", "W"] | None = None
+    hinge: Literal["start", "end"] | None = None
+    swing_side: Literal["left", "right"] | None = None
     movable: bool | None = None
     thickness_m: float | None = Field(default=None, gt=0)
     width_m: float | None = Field(default=None, gt=0)
@@ -272,7 +275,25 @@ class AssessmentResult(BaseModel):
     warnings: list[str]
 
 
+class Study(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    preset: Literal["light", "moderate", "high", "us-a", "custom"] = "custom"
+    travel: float = Field(30, gt=0, le=1000)
+    dead: float = Field(6, gt=0, le=100)
+    distance: float = Field(15, gt=0, le=1000)
+    radius: float = Field(2, gt=0, le=20)
+    area: float = Field(12, gt=0, le=500)
+    span: float = Field(4, gt=0, le=30)
+    wall_limit: float = Field(2, gt=0, le=20)
+    minimum: float = Field(1.8, gt=0, le=20)
+    offset: float = Field(0.1, ge=0, le=10)
+    exclude: list[str] = Field(default_factory=list, max_length=500)
+    extinguishers: list[Point2D] | None = Field(None, max_length=50)
+    heads: list[Point2D] | None = Field(None, max_length=100)
+
+
 class LayoutDocument(BaseModel):
+    study: Study | None = None
     model_config = ConfigDict(extra="forbid")
     layout_version_id: str = Field(min_length=1)
     version_label: VersionLabel

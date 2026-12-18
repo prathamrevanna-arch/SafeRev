@@ -4,9 +4,10 @@ import math
 import time
 
 from pydantic import BaseModel, ConfigDict, Field
-from shapely.affinity import translate
+from shapely.affinity import rotate, translate
 from shapely.geometry import box
 
+from backend.app.engine.applier import door_sweep, turn
 from backend.app.engine.geometry import physical_shape
 from backend.app.models.verification import ProposalAction
 
@@ -29,6 +30,11 @@ def placements(layout, target, preferences, deadline):
         if e.type not in {"room", "corridor"}
     ]
     zones = [box(*bounds) for bounds in preferences.excluded]
+    zones += [
+        area
+        for e, _ in obstacles
+        if e.type == "door" and (area := door_sweep(e)) is not None
+    ]
     options = []
     for e, g in obstacles:
         if (
@@ -38,72 +44,122 @@ def placements(layout, target, preferences, deadline):
             or e.id in preferences.locked
         ):
             continue
-        x, y, X, Y = g.bounds
         for room in layout.elements:
             if room.type != "room" or (
                 preferences.room and room.id != preferences.room
             ):
                 continue
-            if time.monotonic() > deadline or len(options) > 500:
-                break
             space = physical_shape(room)
             a, b, c, d = space.bounds
+            for angle in (0, 90, 180, 270):
+                shape = rotate(g, angle, origin="centroid")
+                face = turn(e.properties.front_face, angle)
+                x, y, X, Y = shape.bounds
+                pad = preferences.access
+                x -= pad * (face == "W")
+                X += pad * (face == "E")
+                y -= pad * (face == "S")
+                Y += pad * (face == "N")
 
-            # Positions inset from each wall, at centre, and nearest to source.
-            def axis(lo, hi, start):
-                return sorted(
-                    {
-                        lo,
-                        hi,
-                        (lo + hi) / 2,
-                        (lo * 3 + hi) / 4,
-                        (lo + hi * 3) / 4,
-                        min(hi, max(lo, start)),
-                    }
-                )
-
-            for u in axis(a + 0.1, c - (X - x) - 0.1, x):
-                for w in axis(b + 0.1 + preferences.access, d - (Y - y) - 0.1, y):
-                    if time.monotonic() > deadline:
-                        return sorted(options, key=lambda item: item[0])
-                    dx, dy = round(u - x, 5), round(w - y, 5)
-                    distance = math.hypot(dx, dy)
-                    if not 0 < distance <= preferences.max_move:
-                        continue
-                    moved = translate(g, xoff=dx, yoff=dy)
-                    envelope = box(x + dx, y + dy - preferences.access, X + dx, Y + dy)
-                    if not space.covers(envelope) or any(
-                        z.intersects(envelope) for z in zones
-                    ):
-                        continue
-                    if any(
-                        o.id != e.id
-                        and envelope.distance(shape)
-                        <= (0.45 if o.type in {"door", "exit"} else 0.001)
-                        for o, shape in obstacles
-                    ):
-                        continue
-                    margin = min(
-                        (
-                            moved.distance(s)
-                            for o, s in obstacles
-                            if o.type == "exit_route"
-                        ),
-                        default=0,
-                    )
-                    penalty = 0 if space.covers(g) else 2
-                    score = distance + penalty - min(margin, 1) * 0.3
-                    reason = f"{room.id} · move {distance:.2f} m ({dx:+.2f}, {dy:+.2f}) · south access {preferences.access:g} m · route gap {margin:.2f} m"
-                    options.append(
-                        (
-                            score,
-                            ProposalAction(
-                                action="move_element",
-                                element_id=e.id,
-                                dx=dx,
-                                dy=dy,
-                                reason=reason,
-                            ),
+                def axis(lo, hi):
+                    return (
+                        sorted(
+                            {
+                                lo,
+                                hi,
+                                (lo + hi) / 2,
+                                (lo * 3 + hi) / 4,
+                                (lo + hi * 3) / 4,
+                                min(hi, max(lo, 0)),
+                            }
                         )
+                        if hi >= lo
+                        else []
                     )
-    return sorted(options, key=lambda item: item[0])
+
+                for dx in axis(a + 0.1 - x, c - 0.1 - X):
+                    for dy in axis(b + 0.1 - y, d - 0.1 - Y):
+                        if time.monotonic() > deadline or len(options) >= 600:
+                            return rank(options)
+                        distance = math.hypot(dx, dy)
+                        if not 0.0001 <= distance <= preferences.max_move:
+                            continue
+                        moved = translate(shape, xoff=dx, yoff=dy)
+                        envelope = box(x + dx, y + dy, X + dx, Y + dy)
+                        if not space.covers(envelope) or any(
+                            z.intersects(envelope) for z in zones
+                        ):
+                            continue
+                        gaps = [
+                            (o.type, envelope.distance(s))
+                            for o, s in obstacles
+                            if o.id != e.id
+                        ]
+                        if any(
+                            gap <= (0.45 if kind in {"door", "exit"} else 0.001)
+                            for kind, gap in gaps
+                        ):
+                            continue
+                        margin = min(
+                            (
+                                moved.distance(s)
+                                for o, s in obstacles
+                                if o.type in {"exit_route", "corridor"}
+                            ),
+                            default=0,
+                        )
+                        access = min(
+                            (
+                                gap
+                                for kind, gap in gaps
+                                if kind in {"door", "equipment", "exit"}
+                            ),
+                            default=0,
+                        )
+                        metrics = (distance, -margin, -access)
+                        reason = f"{room.id} · {distance:.2f} m · {angle}° · front {face} · route gap {margin:.2f} m · access gap {access:.2f} m"
+                        options.append(
+                            (
+                                metrics,
+                                not space.covers(g),
+                                ProposalAction(
+                                    action="move_element",
+                                    element_id=e.id,
+                                    dx=dx,
+                                    dy=dy,
+                                    angle_deg=angle or None,
+                                    reason=reason,
+                                ),
+                            )
+                        )
+    return rank(options)
+
+
+def rank(options):
+    """Interleave objective extremes so each gets a chance before the verification cap."""
+    result = []
+    names = ["Least movement", "Route clearance", "Access clearance"]
+    queues = [
+        sorted(
+            options,
+            key=lambda x, i=i: (
+                (x[1] if i == 0 else False),
+                x[0][i],
+                x[0],
+                x[2].angle_deg or 0,
+            ),
+        )
+        for i in range(3)
+    ]
+    seen = set()
+    while len(result) < len(options):
+        for i, queue in enumerate(queues):
+            while queue:
+                _, _, action = queue.pop(0)
+                if id(action) in seen:
+                    continue
+                seen.add(id(action))
+                action.reason = names[i] + " · " + action.reason
+                result.append((i, action))
+                break
+    return result

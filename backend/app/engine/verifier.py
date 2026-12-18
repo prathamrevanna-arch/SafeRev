@@ -29,6 +29,10 @@ IMPROVEMENT_DIRECTION: dict[str, Literal["higher", "lower"]] = {
     "CORRIDOR_CLEARANCE": "higher",
     "EXIT_OBSTRUCTION": "higher",
     "R04": "higher",
+    "R05": "lower",
+    "R06": "lower",
+    "EXT": "lower",
+    "HEADS": "lower",
     "R07": "higher",
 }
 
@@ -139,7 +143,13 @@ def _relevant_indeterminacy(
     before_unknown = _indeterminate_keys(before)
     after_unknown = _indeterminate_keys(after)
     new_unknown = after_unknown - before_unknown
-    relevant_rules = _DEPENDENCIES.get(target_rule_id, {target_rule_id})
+    relevant_rules = set(_DEPENDENCIES.get(target_rule_id, {target_rule_id})) | {
+        "STUDY",
+        "R05",
+        "R06",
+        "EXT",
+        "HEADS",
+    }
     relevant: set[str] = set()
 
     for evaluation in after.rule_evaluations:

@@ -499,18 +499,19 @@
     },
     {
       "rule_id": "R03",
-      "status": "PASS",
+      "status": "FAIL",
       "not_evaluated_reason": null,
       "findings": [
         {
           "finding_id": "e094bae1-ea77-5ce1-bd52-a3c7e07c30db",
           "finding_key": "EXIT_REACHABILITY:ROOM-01",
           "rule_id": "EXIT_REACHABILITY",
-          "status": "PASS",
-          "severity": "info",
+          "status": "FAIL",
+          "severity": "critical",
           "affected_elements": [
             "ROOM-01",
-            "EXIT-01"
+            "EXIT-01",
+            "FURN-012"
           ],
           "measured_value": null,
           "required_value": null,
@@ -552,10 +553,10 @@
             }
           ],
           "evidence_metrics": {
-            "reachable": true,
+            "reachable": false,
             "exit_count": 1
           },
-          "explanation": "Room has a connected path to an exit.",
+          "explanation": "A 0.90 m clear connection to an exit could not be established for the whole room.",
           "layout_version_id": "fixture-c03-b"
         },
         {
@@ -611,14 +612,14 @@
             "reachable": true,
             "exit_count": 1
           },
-          "explanation": "Room has a connected path to an exit.",
+          "explanation": "Clearance components connect to an exit at the illustrative 0.90 m width.",
           "layout_version_id": "fixture-c03-b"
         }
       ],
       "subject_results": [
         {
           "subject_id": "ROOM-01",
-          "status": "PASS",
+          "status": "FAIL",
           "finding_keys": [
             "EXIT_REACHABILITY:ROOM-01"
           ]
@@ -1171,11 +1172,12 @@
       "finding_id": "e094bae1-ea77-5ce1-bd52-a3c7e07c30db",
       "finding_key": "EXIT_REACHABILITY:ROOM-01",
       "rule_id": "EXIT_REACHABILITY",
-      "status": "PASS",
-      "severity": "info",
+      "status": "FAIL",
+      "severity": "critical",
       "affected_elements": [
         "ROOM-01",
-        "EXIT-01"
+        "EXIT-01",
+        "FURN-012"
       ],
       "measured_value": null,
       "required_value": null,
@@ -1217,10 +1219,10 @@
         }
       ],
       "evidence_metrics": {
-        "reachable": true,
+        "reachable": false,
         "exit_count": 1
       },
-      "explanation": "Room has a connected path to an exit.",
+      "explanation": "A 0.90 m clear connection to an exit could not be established for the whole room.",
       "layout_version_id": "fixture-c03-b"
     },
     {
@@ -1276,7 +1278,7 @@
         "reachable": true,
         "exit_count": 1
       },
-      "explanation": "Room has a connected path to an exit.",
+      "explanation": "Clearance components connect to an exit at the illustrative 0.90 m width.",
       "layout_version_id": "fixture-c03-b"
     },
     {
