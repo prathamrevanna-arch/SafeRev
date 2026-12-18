@@ -133,3 +133,55 @@ def test_automatic_layout_rechecks_full_sample_and_preserves_source(label):
 def test_head_search_does_not_propose_in_excluded_room():
     m = analyze(plan(), Study(heads=[], exclude=["ROOM-02"]), True)
     assert m["hints"] and all(h["space"] != "ROOM-02" for h in m["hints"])
+
+
+def test_fixed_heads_complete_the_grid_and_match_projection():
+    s = Study(heads=[(1, 3), (11, 1)])
+    m = analyze(plan("B"), s, True)
+    assert m["sprinkler"]["outside"] > 0 and len(m["hints"]) == 8
+    preview = m["sprinkler"]["projected"]
+    assert not preview["outside"] and not preview["conflicts"]
+    s.heads.extend(h["point"] for h in m["hints"])
+    actual = analyze(plan("B"), s)["sprinkler"]
+    assert all(actual[key] == value for key, value in preview.items())
+    s.exclude = ["ROOM-01"]
+    excluded = analyze(plan("B"), s)["sprinkler"]
+    assert not excluded["conflicts"] and len(excluded["rooms"]) == 2
+
+
+def test_explain_station_selection():
+    m = analyze(plan("B"), Study(extinguishers=[]), True)
+    assert m["ext"]["components"] == 2
+    assert m["ext"]["tested"] >= 2
+    assert [h["gain"] for h in m["hints"]] == [234, 169]
+    assert all(h["longest"] <= m["ext"]["limit"] for h in m["hints"])
+    assert m["hints"][0]["areas"] == ["CORR-01", "ROOM-01"]
+
+
+def test_move_preserves_station_access_even_when_resolving_obstruction():
+    from backend.app.engine.applier import apply_proposal
+
+    x = plan("B")
+    move = {"action": "move_element", "element_id": "FURN-012", "dx": 3.25, "dy": 0}
+    assert apply_proposal(x, move).valid
+    for p in [(12, 2), (11, 2)]:
+        x.study = Study(extinguishers=[p])
+        result = apply_proposal(x, move)
+        assert not result.valid and "extinguisher" in result.error
+    x.study = Study(extinguishers=[(5.25, 1.75)])
+    assert apply_proposal(x, move).valid
+
+
+def test_station_cannot_be_isolated_by_a_distant_move():
+    from backend.app.engine.applier import apply_proposal
+
+    x = plan("A")
+    x.study = Study(extinguishers=[(12, 2)])
+    a, b = [next(e for e in plan(v).elements if e.id == "FURN-012") for v in "AB"]
+    from backend.app.engine.geometry import physical_shape
+
+    c, d = physical_shape(a).centroid, physical_shape(b).centroid
+    result = apply_proposal(
+        x, {"action": "move_element", "element_id": a.id, "dx": d.x - c.x, "dy": d.y - c.y}
+    )
+    assert not result.valid and "extinguisher" in result.error

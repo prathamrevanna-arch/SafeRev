@@ -1,16 +1,3 @@
-.example-link {
-  display: inline-block;
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  padding: 8px 0;
-  color: #74dcc3;
-  font: 600 14px var(--sans);
-}
-.example-link:hover {
-  color: #b4f9e6;
-}
 .plan-review {
   display: flex;
   flex: 1;
@@ -280,5 +267,193 @@
   }
   .plan-review .sr-tools button {
     padding: 5px 6px;
+  }
+}
+
+.review-page .findings-summary h2 {
+  font: 600 22px/1.22 var(--sans);
+  letter-spacing: -0.03em;
+}
+.review-page .findings-summary p,
+.review-page .finding-card p,
+.equipment-panel p {
+  font: 14px/1.5 var(--sans);
+  color: #c2cdce;
+  letter-spacing: normal;
+}
+.review-page .finding-card > b {
+  font: 600 16px/1.35 var(--sans);
+  letter-spacing: normal;
+}
+.review-page .finding-card {
+  padding: 16px;
+  border-radius: 8px;
+}
+.review-page .finding-card-top,
+.review-page .finding-evidence summary {
+  font: 500 12px/1.4 var(--sans);
+}
+.review-page .finding-card .agnes-link,
+.review-page .finding-card .sr-link {
+  font: 600 13px/1.4 var(--sans);
+  padding: 8px 12px;
+}
+.review-page .finding-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+}
+.review-page .finding-card > * {
+  margin: 0;
+}
+.review-page .finding-card-top,
+.review-page .finding-evidence {
+  width: 100%;
+}
+.review-page .finding-evidence {
+  order: 5;
+  color: #b1bdbc;
+}
+.method summary,
+.passed-checks summary,
+.exit-source {
+  cursor: pointer;
+  color: #9ce1d4;
+  font: 500 14px/1.5 var(--sans);
+}
+.passed-checks summary {
+  padding: 12px 4px;
+}
+.exit-source {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.findings-summary .draft-warning {
+  color: #ffdc8d;
+}
+.coverage-summary,
+.exit-list {
+  background: #192523;
+  border: 1px solid #2d4440;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 10px 0;
+}
+.coverage-summary div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.coverage-summary div + div {
+  color: #98edd5;
+  margin-top: 4px;
+}
+.coverage-summary small,
+.placement-list small {
+  color: #bdc9cb;
+  font: 400 13px/1.42 var(--sans);
+}
+.coverage-summary small {
+  display: block;
+  margin-top: 5px;
+}
+.exit-list p:last-child {
+  margin-bottom: 0;
+}
+.suggestions h3 {
+  margin-bottom: 9px;
+}
+.placement-list {
+  max-height: none;
+  overflow: visible;
+}
+.suggestions:has(.placement-list button:nth-child(4)) .placement-list {
+  max-height: 180px;
+  overflow: auto;
+}
+.equipment-panel .review-note,
+.review-page .workspace-scope {
+  font: 12px/1.45 var(--sans);
+  color: #a9b4b2;
+}
+.review-page
+  .findings-panel:has(.equipment-panel)
+  > :not(.guidance-slot):not([role="alert"]):not(.operation-status):not(
+    .connection-recovery
+  ) {
+  display: none;
+}
+.review-page .findings-panel:has(.equipment-panel) {
+  display: flex;
+  flex-direction: column;
+}
+.review-page .workspace-grid:has(.plan-review) {
+  min-height: min(720px, 86vh);
+}
+@media (max-width: 760px) {
+  .plan-modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .review-page .plan-canvas:has(.plan-review) {
+    min-height: 0;
+  }
+  .review-page .workspace-grid:has(.plan-review) {
+    min-height: 0;
+  }
+}
+
+.review-page .findings-panel .workspace-scope.scope-note {
+  font: 12px/1.4 var(--sans);
+  padding: 8px 14px;
+}
+.review-page .plan-review .plan-colors,
+.review-page .plan-review .sr-key {
+  font: 12px/1.42 var(--sans);
+  letter-spacing: 0;
+}
+.review-page .plan-review .plan-colors:empty {
+  display: none;
+}
+.review-page .findings-panel .notice {
+  font: 14px/1.45 var(--sans);
+}
+.review-page .findings-panel .finding-card-top > span {
+  font: 600 12px/1.25 var(--sans);
+  text-transform: capitalize;
+}
+.review-page .finding-card .finding-evidence {
+  margin-top: 0;
+  padding-top: 8px;
+}
+.review-page .finding-card .finding-evidence summary {
+  font: 13px/1.35 var(--sans);
+}
+.review-page .plan-modes button,
+.review-page .plan-review .sr-tools button {
+  font-size: 14px;
+}
+.review-page .findings-panel .finding-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  justify-items: start;
+}
+.review-page .findings-panel .finding-card > :not(button) {
+  grid-column: 1/-1;
+}
+.review-page .findings-panel .finding-card > button {
+  align-self: center;
+}
+.review-page .findings-panel .finding-card .agnes-link {
+  color: #ffab84;
+  background: #301e18;
+  border-color: #75412e;
+}
+@media (max-width: 1200px) {
+  .review-page .findings-panel .finding-card > button {
+    grid-column: 1/-1;
   }
 }

@@ -1,13 +1,13 @@
 # SafeRev plan review
 
-Open [SafeRev](https://saferev.netlify.app/) and choose **Try an example plan** or upload a SafeRev JSON or mapped DXF drawing. The example creates a project in the normal workspace. Its second plan has a cabinet obstructing the corridor and a missing corner sprinkler in Room 2.
+Open [SafeRev](https://saferev.netlify.app/), choose or create a project and add a SafeRev JSON or mapped DXF plan. Each review includes all four views. Only explicit exit markers are used. Verify that each destination is a real exit before relying on a route.
 
 * **Plan faults** shows the saved findings. Choose Locate in 3D to isolate a problem. Equipment findings open the relevant view.
 * **Exit routes** follows the shortest available walking path from the farthest reachable sample to the nearest exit. Click a floor tile in the current plan to compare the same location. A blocked or invalid start is identified separately. Drag either drawing independently. The camera selector targets zoom, fit and dimensions.
 * **Extinguishers** shows access points near boundaries, screened against doors and annotated swing areas. The search ranks locations by new coverage within the walking limit, then by shorter walks. Check the actual mounting surface and reach on site.
-* **Sprinklers** removes the side walls and shows a transparent ceiling at the adjustable roof height. The floor colors represent the projection below. Empty rectangular ceilings use the smallest tested balanced grid meeting the study limits. Irregular ceilings and infill use a bounded search for the largest visible uncovered area at each step.
+* **Sprinklers** removes the side walls and shows a transparent ceiling at the adjustable roof height. The floor colors represent the projection below. Rectangular ceilings with compatible fixed heads use the smallest tested balanced grid meeting the study limits. Irregular ceilings and infill use a bounded search for the largest visible uncovered area at each step.
 
-Gold markers are suggestions, separate from recorded equipment. Try one or all, check the recalculated results, and save as a new revision. In the absence of inventory the preview tests an empty layout. It does not record missing equipment as an inspection failure. Pink indicates locations covered in A but outside the limit or unreachable in B.
+Gold markers are suggestions, separate from recorded equipment. Asking Agnes with unsaved equipment first saves and checks a new revision. The search reserves a 0.45 m radius around each extinguisher access point and rejects moves that disconnect previously linked spaces. This radius is a modeling assumption. Try one or all, check the recalculated results, and save as a new revision. In the absence of inventory the preview tests an empty layout. It does not record missing equipment as an inspection failure. Pink indicates locations covered in A but outside the limit or unreachable in B.
 
 ## What is measured
 

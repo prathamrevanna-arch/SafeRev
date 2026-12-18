@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 from shapely.affinity import rotate, translate
+from shapely.geometry import Point
 from shapely.geometry.base import BaseGeometry
 
 from backend.app.engine.geometry import (
@@ -15,6 +16,7 @@ from backend.app.engine.geometry import (
     to_shapely,
     validate_geometry,
 )
+from backend.app.engine.navigation import Navigation
 from backend.app.models.layout import LayoutDocument
 from backend.app.models.verification import ApplyResult, ProposalAction
 
@@ -65,6 +67,14 @@ def door_sweep(e):
     ).buffer(0.002)
 
 
+# Reserve half the walking model's 0.90 m width at each access point.
+STATION_RADIUS = 0.45
+
+
+def stations(layout):
+    return (layout.study.extinguishers or []) if layout.study else []
+
+
 def _validate_movable_candidate(
     layout: LayoutDocument,
     target_id: str,
@@ -87,6 +97,10 @@ def _validate_movable_candidate(
             f"Candidate geometry must lie fully within exactly one room or corridor; "
             f"it is contained by {len(containers)}."
         )
+
+    for index, xy in enumerate(stations(layout), 1):
+        if candidate.distance(Point(xy)) <= STATION_RADIUS:
+            return f"Keep the access area around extinguisher {index} clear."
 
     collisions = sorted(
         element.id
@@ -246,5 +260,17 @@ def apply_proposal(
         )
         if candidate_error:
             return ApplyResult(valid=False, error=candidate_error)
+
+        if stations(layout):
+            before, after = Navigation(layout), Navigation(validated)
+            for index, xy in enumerate(stations(layout), 1):
+                try:
+                    if before.station_access(xy) - after.station_access(xy):
+                        return ApplyResult(
+                            valid=False,
+                            error=f"This change cuts off access to extinguisher {index}.",
+                        )
+                except ValueError as exc:
+                    return ApplyResult(valid=False, error=str(exc))
 
     return ApplyResult(valid=True, working_copy=validated, warnings=warnings)

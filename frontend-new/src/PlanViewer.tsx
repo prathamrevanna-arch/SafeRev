@@ -399,19 +399,15 @@ export default function PlanViewer({
       <div className="sr-key">
         {!studyMode && (
           <>
-            <span style={{ color: "#ff7875" }}>● Failure</span>
-            <span style={{ color: "#ffbd65" }}>◆ Incomplete</span>
-            <span style={{ color: "#73dcca" }}>Exit route</span>
+            <span style={{ color: "#ff7875" }}>● Flagged</span>
+            <span style={{ color: "#ffbd65" }}>◆ Needs input</span>
+            <span style={{ color: "#73dcca" }}>Marked route</span>
           </>
         )}
         {overlay && earlier && <span>Blue · earlier</span>}
         <span>Drag a plan to rotate it · Shift + drag to pan</span>
       </div>
-      {selected && (
-        <div className="sr-key">
-          {selected.finding_key} · {selected.explanation}
-        </div>
-      )}
+      {selected && <div className="sr-key">{selected.explanation}</div>}
     </div>
   );
 }
