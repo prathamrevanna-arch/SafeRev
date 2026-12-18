@@ -55,6 +55,7 @@ export function build(
   models: T.Group[],
   ghost?: LayoutDocument,
   study?: import("./StudyPanel").Overlay,
+  roof = false,
 ) {
   const scene = new T.Scene(),
     labels: { p: T.Vector3; text: string; tone: string }[] = [];
@@ -182,6 +183,7 @@ export function build(
     const g = e.geometry,
       t = e.type,
       marked = hot.has(e.id) || focus === e.id;
+    if (roof && (t === "door" || t === "wall")) continue;
     const color = focus === e.id ? "#428aff" : selectedColor;
     if (g.kind === "polygon") {
       const ring = g.coordinates[0],
@@ -189,7 +191,14 @@ export function build(
         center = bounds.getCenter(new T.Vector3());
       if (t === "room" || t === "corridor") {
         polygon(g.coordinates, -0.2, 0.2, t === "room" ? "#d6c9ac" : "#9eb8c4");
-        if (!hasWalls)
+        if (roof) {
+          polygon(g.coordinates, view.height, 0.045, "#93ddef", 0.24);
+          for (const r of g.coordinates)
+            segments(r, (p, q) =>
+              bar(p, q, view.height + 0.025, 0.035, "#94ccdc"),
+            );
+        }
+        if (!roof && !hasWalls)
           for (const r of g.coordinates)
             segments(r, (p, q) => partition(p, q, view.thickness, true));
         if (view.labels)
@@ -308,7 +317,7 @@ export function build(
         0.06,
       );
   }
-  if (ghost)
+  if (ghost && !roof)
     for (const e of ghost.elements) {
       const now = plan.elements.find((item) => item.id === e.id);
       if (JSON.stringify(now?.geometry) !== JSON.stringify(e.geometry))
@@ -316,7 +325,9 @@ export function build(
     }
   for (const f of shown) {
     const color = f.status === "INDETERMINATE" ? amber : selectedColor;
-    for (const ev of f.evidence_geometry)
+    for (const ev of f.evidence_geometry.filter(
+      (ev) => ev.role !== "walking_path" || active,
+    ))
       outline(ev.geometry, 0.135, color, 0.065);
     if (f.pinch_point) {
       const top = (view.solid ? view.height : 1.3) + 0.42;
@@ -382,14 +393,24 @@ export function build(
       );
     });
     for (const [i, p] of study.hints.entries()) {
-      mesh(new T.TorusGeometry(0.23, 0.045, 8, 20), "#ffbb00").position.copy(
-        vec(p, layer === "sprinkler" ? view.height : 1),
-      );
-      labels.push({
-        p: vec(p, layer === "sprinkler" ? view.height : 1),
-        text: "+" + (i + 1),
-        tone: "object",
-      });
+      const head = layer === "sprinkler",
+        y = head ? view.height : 0.59;
+      model(head ? 5 : 4, vec(p, y), 1, 1, 1, 0);
+      const ring = mesh(new T.TorusGeometry(0.22, 0.04, 8, 24), "#ffc43d");
+      ring.rotation.x = Math.PI / 2;
+      ring.position.copy(vec(p, head ? y + 0.09 : 0.15));
+      if (head)
+        mesh(
+          new T.CylinderGeometry(0.012, 0.012, y - 0.12),
+          "#ffd564",
+          0.65,
+        ).position.copy(vec(p, y / 2));
+      if (view.labels)
+        labels.push({
+          p: vec(p, head ? y + 0.29 : 1.55),
+          text: "+" + (i + 1),
+          tone: "proposed",
+        });
     }
   }
   for (const [i, p] of (plan.study?.extinguishers ?? []).entries()) {

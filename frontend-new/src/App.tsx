@@ -23,9 +23,8 @@ import {
   type SavedLayout,
   type StoredLayout,
 } from "./api";
-import { lazy, Suspense } from "react";
-const PlanViewer = lazy(() => import("./PlanViewer"));
-import StudyPanel, { ExampleLink } from "./StudyPanel";
+import StudyPanel, { type Mode } from "./StudyPanel";
+import { examplePlans } from "./StudyDemo";
 import { PlanDetails, defaults } from "./PlanDetails";
 import SprinklerCanvas from "./SprinklerCanvas";
 
@@ -78,6 +77,8 @@ function ReviewBoundary() {
 }
 
 export default function App() {
+  const [planView, chooseView] = useState<Mode>("faults");
+  const [guidance, setGuidance] = useState<HTMLDivElement | null>(null);
   const [focus, highlight] = useState("");
   const [prefs, setPrefs] = useState(defaults);
   const generation = useRef(0);
@@ -149,6 +150,7 @@ export default function App() {
       : undefined;
   useEffect(() => {
     highlight("");
+    chooseView("faults");
     setPrefs(defaults);
   }, [layout?.layout_version_id]);
   function clearReview() {
@@ -212,13 +214,32 @@ export default function App() {
   const indeterminateCount = findings.filter(
     (finding) => finding.status === "INDETERMINATE",
   ).length;
+  const findingTitle = (finding: RuleFinding) => {
+    const subject = finding.finding_key.split(":")[1];
+    const name = layout?.elements.find((e) => e.id === subject)?.properties
+      .name;
+    const area = typeof name === "string" ? name : subject;
+    const titles: Record<string, string> = {
+      R01: "Drawing scale",
+      R02: "Shape check · " + area,
+      EXIT_REACHABILITY: "Can everyone reach an exit from " + area + "?",
+      CORRIDOR_CLEARANCE: "Clear walking width · " + area,
+      EXIT_OBSTRUCTION: "Keep the exit path clear",
+      EXT: "Can everyone reach an extinguisher?",
+      HEADS: "Sprinkler coverage",
+      R05: "Walking distance to an exit",
+      R06: "Dead-end corridors",
+    };
+    return titles[finding.rule_id] ?? finding.rule_id;
+  };
   const headingStatus =
     assessment?.outcome === "INVALID_INPUT_BLOCKED"
       ? "Input could not be assessed"
-      : assessment?.status === "INDETERMINATE" || indeterminateCount
-        ? "Needs reviewer input"
-        : failCount
-          ? failCount + " items need attention"
+      : failCount
+        ? failCount +
+          (failCount === 1 ? " issue to review" : " issues to review")
+        : assessment?.status === "INDETERMINATE" || indeterminateCount
+          ? "Needs reviewer input"
           : assessment?.outcome === "NO_VIOLATIONS_IN_EVALUATED_CHECKS"
             ? "No violations in evaluated checks"
             : assessment
@@ -727,7 +748,7 @@ export default function App() {
       setReportData(latestReport);
       setProjects(latestProjects);
       showMessage(
-        "Review complete. Results below came from the backend.",
+        "Review complete. Pick a view to explore the plan.",
         "success",
       );
     } catch (error) {
@@ -741,6 +762,39 @@ export default function App() {
     }
   };
 
+  function loadExample() {
+    setMode("compare");
+    setScreen("workspace");
+    setWorkspacePage("review");
+    setPanelTab("findings");
+    void runReview(async (step) => {
+      step("Opening the two-room example…");
+      return examplePlans(profileId);
+    });
+  }
+  const openRequested = useRef(false);
+  useEffect(() => {
+    if (
+      apiReady &&
+      profileId &&
+      !openRequested.current &&
+      new URLSearchParams(window.location.search).get("demo") === "routes"
+    ) {
+      openRequested.current = true;
+      window.history.replaceState(null, "", location.pathname);
+      loadExample();
+    }
+  }, [apiReady, profileId]);
+  const exampleButton = (
+    <button
+      type="button"
+      className="example-link"
+      disabled={busy || !apiReady || !profileId}
+      onClick={loadExample}
+    >
+      Try an example plan →
+    </button>
+  );
   const loadSample = () =>
     runReview(async (setStep) => {
       if (!scenarioId) throw new ApiError("Choose a sample scenario first.");
@@ -1580,9 +1634,7 @@ export default function App() {
                 >
                   Choose or create a project <span>↗</span>
                 </button>
-                <small>
-                  Next, add a plan or <ExampleLink />
-                </small>
+                <small>{exampleButton}</small>
               </div>
               <div className="start-mark" aria-hidden="true">
                 SR<span>→</span>
@@ -1673,7 +1725,7 @@ export default function App() {
                   >
                     Create a new project <span>+</span>
                   </button>
-                  <ExampleLink />
+                  {exampleButton}
                   <label className="project-search">
                     <span>Find a saved project</span>
                     <input
@@ -1968,15 +2020,23 @@ export default function App() {
                     </div>
                     <div className="plan-canvas">
                       {layout ? (
-                        <Suspense fallback={<p>Loading plan…</p>}>
-                          <PlanViewer
-                            layout={layout}
-                            earlier={earlier}
-                            baseline={comparison?.baseline?.findings}
-                            findings={findings}
-                            focus={focus}
-                          />
-                        </Suspense>
+                        <StudyPanel
+                          key={
+                            layout.layout_version_id +
+                            "-" +
+                            earlier?.layout_version_id
+                          }
+                          plan={layout}
+                          earlier={earlier}
+                          baselineFindings={comparison?.baseline?.findings}
+                          side={guidance}
+                          mode={planView}
+                          choose={chooseView}
+                          findings={findings}
+                          focus={focus}
+                          busy={busy}
+                          onSave={saveDetails}
+                        />
                       ) : (
                         <div className="empty-plan">
                           <span>⌖</span>
@@ -2046,10 +2106,9 @@ export default function App() {
                     className="findings-panel"
                     aria-label="Review findings and changes"
                   >
+                    <div ref={setGuidance} className="guidance-slot" />
                     <div className="findings-summary">
-                      <p className="eyebrow">
-                        {assessment ? "BACKEND REVIEW" : "PROJECT REVIEW"}
-                      </p>
+                      <p className="eyebrow">{"PLAN REVIEW"}</p>
                       <h2>
                         {assessment
                           ? headingStatus
@@ -2058,10 +2117,11 @@ export default function App() {
                             : "Ready for review"}
                       </h2>
                       <p>
-                        {assessment?.outcome?.replaceAll("_", " ") ??
-                          (projectId
+                        {assessment
+                          ? "Start with flagged items. See suggested equipment above the plan."
+                          : projectId
                             ? "Run checks on the selected plan to load findings and changes."
-                            : "Choose a project to begin.")}
+                            : "Choose a project to begin."}
                       </p>
                       <div className="summary-counts">
                         <span>{findings.length} findings</span>
@@ -2116,9 +2176,7 @@ export default function App() {
                                   </span>
                                   <span>{finding.severity}</span>
                                 </div>
-                                <b>
-                                  {finding.rule_id} · {finding.finding_key}
-                                </b>
+                                <b>{findingTitle(finding)}</b>
                                 <p>{finding.explanation}</p>
                                 {finding.measured_value !== null && (
                                   <small>
@@ -2130,20 +2188,44 @@ export default function App() {
                                       : ""}
                                   </small>
                                 )}
-                                <button
-                                  className="sr-link"
-                                  onClick={() =>
-                                    highlight(
-                                      focus === finding.finding_key
-                                        ? ""
-                                        : finding.finding_key,
-                                    )
-                                  }
-                                >
-                                  {focus === finding.finding_key
-                                    ? "Show all"
-                                    : "Locate in 3D"}
-                                </button>
+                                {["EXT", "HEADS", "R05", "R06"].includes(
+                                  finding.rule_id,
+                                ) ? (
+                                  <button
+                                    className="sr-link"
+                                    onClick={() =>
+                                      chooseView(
+                                        finding.rule_id === "EXT"
+                                          ? "ext"
+                                          : finding.rule_id === "HEADS"
+                                            ? "sprinkler"
+                                            : "travel",
+                                      )
+                                    }
+                                  >
+                                    Show{" "}
+                                    {finding.rule_id === "EXT"
+                                      ? "extinguisher locations"
+                                      : finding.rule_id === "HEADS"
+                                        ? "sprinkler locations"
+                                        : "exit routes"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="sr-link"
+                                    onClick={() =>
+                                      highlight(
+                                        focus === finding.finding_key
+                                          ? ""
+                                          : finding.finding_key,
+                                      )
+                                    }
+                                  >
+                                    {focus === finding.finding_key
+                                      ? "Show all"
+                                      : "Locate in 3D"}
+                                  </button>
+                                )}
                                 <details className="finding-evidence">
                                   <summary>
                                     Evidence ·{" "}
@@ -2156,6 +2238,7 @@ export default function App() {
                                   <pre>
                                     {JSON.stringify(
                                       {
+                                        check: finding.finding_key,
                                         geometry: finding.evidence_geometry,
                                         metrics: finding.evidence_metrics,
                                       },
@@ -2165,6 +2248,9 @@ export default function App() {
                                   </pre>
                                 </details>
                                 {finding.status === "FAIL" &&
+                                  !["EXT", "HEADS", "R05", "R06"].includes(
+                                    finding.rule_id,
+                                  ) &&
                                   (!agnesResult?.result ||
                                     !!approvalRecord) && (
                                     <button
@@ -2497,19 +2583,6 @@ export default function App() {
                     </span>
                   </div>
                 )}
-                {layout && (
-                  <StudyPanel
-                    key={
-                      layout.layout_version_id +
-                      "-" +
-                      earlier?.layout_version_id
-                    }
-                    plan={layout}
-                    earlier={earlier}
-                    busy={busy}
-                    onSave={saveDetails}
-                  />
-                )}
                 {agnesPanel}
               </section>
             )}
@@ -2524,7 +2597,7 @@ export default function App() {
                 <div className="page-heading">
                   <p className="eyebrow">SAFEREV / ADD PLANS</p>
                   <h1>Bring in a plan.</h1>
-                  <ExampleLink />
+                  {exampleButton}
                   <p>
                     Add a SafeRev JSON plan or inspect a CAD DXF drawing. Select
                     the review type first.

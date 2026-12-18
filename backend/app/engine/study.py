@@ -250,24 +250,61 @@ def analyze(layout, s, propose=False, start=None):
                     if area is not None
                 ]
             )
-            pool = [
-                n
-                for n in targets
-                if nav.spaces[n[0][0]].boundary.distance(Point(n[1])) < 0.85
-                and not keep_clear.covers(Point(n[1]))
-            ]
-            sets = {
-                n: missed.intersection(
-                    nx.single_source_dijkstra_path_length(graph, n, cutoff=limit)
+            # Evaluate near-boundary access positions, with a bounded search per
+            # component. Never walk through obstacles to reach a station.
+            keep_clear = keep_clear.union(
+                unary_union(
+                    [
+                        physical_shape(e).buffer(1)
+                        for e in layout.elements
+                        if e.type == "exit"
+                    ]
                 )
-                for n in pool[:: max(1, math.ceil(len(pool) / 50))]
+            )
+            pool = []
+            for region, group in groups.items():
+                boundary = nav.spaces[region[0]].boundary
+                pts = sh.points([n[1] for n in group])
+                good = (sh.distance(pts, boundary) < 0.85) & ~sh.covers(keep_clear, pts)
+                valid = [
+                    n
+                    for n, ok in zip(group, good, strict=True)
+                    if ok and all(math.dist(n[1], p) > 0.5 for p in ext)
+                ]
+                pool.extend(
+                    valid[:: max(1, math.ceil(len(valid) / max(4, 96 // len(groups))))]
+                )
+            paths = {
+                n: nx.single_source_dijkstra_path_length(graph, n, cutoff=limit)
+                for n in pool[:128]
             }
-            for _ in range(5):
-                best = max(sets, key=lambda n: len(sets[n] & missed), default=None)
-                if not best or not sets[best] & missed:
+            for _ in range(min(12, 50 - len(ext))):
+                if not missed:
                     break
-                result["hints"].append({"kind": "extinguishers", "point": best[1]})
-                missed -= sets.pop(best)
+
+                def score(n, remaining=missed, paths=paths):
+                    covered = remaining.intersection(paths[n])
+                    travel = [paths[n][k] for k in covered]
+                    return len(covered), -max(travel, default=0), -math.fsum(travel)
+
+                best = max(paths, key=score, default=None)
+                if best is None:
+                    break
+                reached = missed.intersection(paths.pop(best))
+                if not reached:
+                    break
+                result["hints"].append(
+                    {
+                        "kind": "extinguishers",
+                        "point": best[1],
+                        "space": best[0][0],
+                        "gain": len(reached),
+                    }
+                )
+                missed -= reached
+                paths = {
+                    n: d for n, d in paths.items() if math.dist(n[1], best[1]) > 0.5
+                }
     if s.heads is not None:
         result["sprinkler"] = sprinklers(
             layout, nav, s, step, result["hints"] if propose else None
@@ -337,26 +374,14 @@ def sprinklers(layout, nav, s, step, hints):
             for q, v in zip(pts, covered, strict=True)
         )
         if hints is not None and missed.any():
-            candidates = [
-                pt
-                for pt, bad in zip(pts, missed, strict=True)
-                if bad
-                and room.boundary.distance(Point(pt)) >= s.offset
-                and all(Point(pt).distance(points[i]) >= s.minimum for i in local)
-            ]
-
-            def score(pt, pts=pts, room=room, missed=missed, limits=limits):
-                rays = sh.linestrings([[pt, q] for q in pts])
-                return int(
-                    np.sum(missed & sh.covers(room, rays) & (sh.length(rays) <= limits))
-                )
-
-            if candidates:
-                best = max(
-                    candidates[:: max(1, math.ceil(len(candidates) / 18))], key=score
-                )
-                if score(best) > 0:
-                    hints.append({"kind": "heads", "point": best})
+            remaining = 100 - len(points) - sum(h["kind"] == "heads" for h in hints)
+            additions = plan_heads(
+                room, s, pts, limits, missed, [points[i] for i in local], remaining
+            )
+            hints.extend(
+                {"kind": "heads", "point": pt, "space": key, "gain": gain}
+                for pt, gain in additions
+            )
     if len(used) != len(points):
         conflicts.append("Head outside reviewed spaces or in wall")
     return {
@@ -366,3 +391,85 @@ def sprinklers(layout, nav, s, step, hints):
         "conflicts": conflicts,
         "outside": sum(c[2] is None or c[2] > s.radius for c in cells),
     }
+
+
+def plan_heads(room, s, pts, limits, missed, existing, remaining):
+    """Prefer a balanced layout for an empty rectangular ceiling. For
+    irregular spaces or infill, score visible, unserved samples instead."""
+    if remaining <= 0:
+        return []
+    a, b, c, d = room.bounds
+    w, h = c - a, d - b
+
+    def coverage(pt, mask):
+        indices = np.flatnonzero(mask)
+        rays = sh.linestrings([[pt, pts[i]] for i in indices])
+        ok = sh.covers(room, rays) & (sh.length(rays) <= limits[indices])
+        return indices[ok]
+
+    if not existing and room.equals(sh.box(a, b, c, d)):
+        choices = []
+        for nx_ in range(1, remaining + 1):
+            for ny in range(1, remaining // nx_ + 1):
+                dx, dy = w / nx_, h / ny
+                far = math.hypot(dx / 2, dy / 2)
+                if (
+                    min(dx, dy) / 2 < s.offset
+                    or dx * dy > s.area
+                    or far > min(s.radius, s.wall_limit)
+                ):
+                    continue
+                if nx_ > 1 and not s.minimum <= dx <= s.span:
+                    continue
+                if ny > 1 and not s.minimum <= dy <= s.span:
+                    continue
+                choices.append((nx_ * ny, far, abs(dx - dy), nx_, ny))
+        if choices:
+            _, _, _, cols, rows = min(choices)
+            pts_grid = [
+                (a + (i + 0.5) * w / cols, b + (j + 0.5) * h / rows)
+                for i in range(cols)
+                for j in range(rows)
+            ]
+            # Attribute shared samples to the closest proposed head.
+            nearest = np.argmin(
+                [
+                    np.hypot(np.array(pts)[:, 0] - x, np.array(pts)[:, 1] - y)
+                    for x, y in pts_grid
+                ],
+                axis=0,
+            )
+            return sorted(
+                [(p, int((nearest == i).sum())) for i, p in enumerate(pts_grid)],
+                key=lambda x: -x[1],
+            )
+    # Sample the whole ceiling, including covered points near uncovered edges.
+    # Restrict the exact line-of-sight work on large plans.
+    coords = np.asarray(pts)
+    ok = (sh.distance(sh.points(coords), room.boundary) >= s.offset) & sh.contains_xy(
+        room, coords[:, 0], coords[:, 1]
+    )
+    for p in existing:
+        ok &= np.hypot(coords[:, 0] - p.x, coords[:, 1] - p.y) >= s.minimum
+    valid = coords[ok]
+    budget = max(24, min(180, 150000 // len(pts)))
+    stride = max(1, math.ceil(len(valid) / budget))
+    pool = {tuple(map(float, p)): coverage(p, missed) for p in valid[::stride]}
+    left = missed.copy()
+    added = []
+    for _ in range(min(remaining, 20)):
+        if not left.any() or not pool:
+            break
+
+        def score(p, mask=left, candidates=pool):
+            idx = candidates[p]
+            return int(mask[idx].sum()), room.boundary.distance(Point(p))
+
+        best = max(pool, key=score)
+        gain = score(best)[0]
+        if not gain:
+            break
+        added.append((best, gain))
+        left[pool[best]] = False
+        pool = {p: idx for p, idx in pool.items() if math.dist(p, best) >= s.minimum}
+    return added

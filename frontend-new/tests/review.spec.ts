@@ -65,78 +65,83 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   );
   expect(snapshot.revisions.length).toBeGreaterThanOrEqual(3);
   expect(snapshot.revisions[0].layout.elements.length).toBeGreaterThan(0);
-  await page.locator(".study summary").click();
-  await expect(page.locator(".study .study-loss")).toContainText(
-    /\d+ previously covered/,
+  await button(/^Exit routes/).click();
+  await expect(page.locator(".sr-label.start")).toHaveCount(2);
+  await button(/^Extinguishers/).click();
+  await expect(page.locator(".planning-note")).toContainText(
+    "No extinguisher data",
   );
-  await expect(page.locator(".study .sr-label.start")).toHaveCount(2);
-  await button(/Extinguisher reach/).click();
-  await expect(
-    page.getByText("No extinguisher data in this plan"),
-  ).toBeVisible();
-  await button(/Test with zero units/).click();
-  await button(/Try suggested extinguisher/).click();
-  await expect(
-    page.locator(".study .sr-label").filter({ hasText: "EXT 1" }).first(),
-  ).toBeVisible();
-  await button(/Ceiling gaps/).click();
-  await expect(page.getByText("No sprinkler data in this plan")).toBeVisible();
-  await button(/Test with zero units/).click();
-  await button(/Try suggested sprinkler/).click();
-  await expect(
-    page.locator(".study .sr-label").filter({ hasText: "H 1" }),
-  ).toBeVisible();
-  await expect(page.locator(".study .study-readout.active")).toContainText(
-    /uncovered/,
+  await expect(page.locator(".placement-list button").first()).toBeVisible();
+  await button(/^Try all|^Try this location/).click();
+  await expect(page.locator(".inventory-state")).toHaveText(
+    "All sampled points covered",
   );
-  await button(/Save study as revision/).click();
+  await button(/^Sprinklers/).click();
+  await expect(page.locator(".sr-frame[data-roof=true]")).toHaveCount(2);
+  await expect(page.locator(".placement-list button")).toHaveCount(10);
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("roof.png") });
+  await button(/^Try all/).click();
+  await expect(page.locator(".inventory-state")).toHaveText(
+    "All sampled points covered",
+  );
+  await button(/Save as new revision/).click();
   await expect(
     page.getByText(/Saved and checked a new revision/),
   ).toBeVisible();
+  await expect(
+    page.locator(".sr-label").filter({ hasText: "H 1" }).first(),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
-test("same start, blocked corridor, equipment checks and interactive repairs", async ({
+test("one workspace, independent cameras and example equipment", async ({
   page,
 }, info) => {
-  const button = (name: RegExp) => page.getByRole("button", { name }).first();
-  const current = page.locator(".study-readout.active");
-  const shot = async (name: string) =>
-    page
-      .locator(".study-page")
-      .screenshot({ path: info.outputPath(name + ".png") });
-  await page.goto("/?demo=routes");
-  await expect(current).toContainText("No route from Room 1");
-  await expect(page.locator(".sr-label.fault")).toContainText("Start");
-  await expect(page.locator(".sr-label.start")).toHaveCount(1);
-  await shot("blocked");
-  await button(/Move cabinet back/).click();
-  await expect(current).toContainText("EXIT-01");
-  await expect(current).toContainText("0 unreachable");
-  await expect(page.locator(".sr-label.start")).toHaveCount(2);
-  await shot("open");
-  await button(/Block corridor again/).click();
-  await expect(current).toContainText("234 unreachable");
-  await button(/Extinguisher reach/).click();
-  await expect(current).toContainText("No route from Room 1");
-  await expect(page.locator(".study-readout").first()).toContainText("EXT 1");
-  await shot("access");
-  await button(/Try suggested extinguisher/).click();
-  await expect(current).toContainText("EXT 2");
-  await button(/Ceiling gaps/).click();
-  await expect(current).toContainText("26 of");
-  await shot("gap");
-  await button(/Restore missing sprinkler/).click();
-  await expect(current).toContainText("0 of");
-  await expect(current).toContainText("0 warnings");
-  await button(/Reset example/).click();
-  await expect(current).toContainText("No route from Room 1");
-  await button(/Use farthest point/).click();
-  await expect(current).toContainText("Room 2");
-  await button(/^Top$/).click();
-  const frame = page.locator(".study .sr-frame").last();
-  const size = await frame.boundingBox();
-  await frame.click({
-    position: { x: size!.width * 0.5, y: size!.height * 0.5 },
-  });
-  await expect(current).toContainText("No route from Main corridor");
+  const btn = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await btn(/Try an example plan/).click();
+  await expect(page.locator(".sr-frame canvas")).toHaveCount(2);
+  await expect(page.locator(".state-fail").first()).toBeVisible();
+  await expect(page.locator(".sr-label.fault").first()).toBeVisible();
+  await expect(btn(/Sprinklers/)).toContainText("+1");
+  const a = page.locator(".sr-frame").first(),
+    b = page.locator(".sr-frame").last();
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("faults.png") });
+  const imgB = await b.screenshot(),
+    imgA = await a.screenshot();
+  const bounds = await a.boundingBox();
+  const x = bounds!.x + bounds!.width * 0.5,
+    y = bounds!.y + bounds!.height * 0.5;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 110, y + 26, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByLabel("Camera controls for")).toHaveValue("A");
+  expect(imgA.equals(await a.screenshot())).toBe(false);
+  expect(imgB.equals(await b.screenshot())).toBe(true);
+  await btn(/^Fit 3D/).click();
+  await btn(/^Extinguishers/).click();
+  await expect(page.locator(".placement-list button")).toHaveCount(1);
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("ext.png") });
+  await btn(/^Try this location/).click();
+  await expect(page.locator(".inventory-state")).toHaveText(
+    "All sampled points covered",
+  );
+  await btn(/^Sprinklers/).click();
+  await expect(page.locator(".placement-list button")).toHaveCount(1);
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("example.png") });
+  await btn(/^Try this location/).click();
+  await expect(page.locator(".inventory-state")).toHaveText(
+    "All sampled points covered",
+  );
+  await btn(/^Plan faults/).click();
+  await expect(page.locator(".finding-card").first()).toBeVisible();
+  await expect(page.locator(".sr-frame[data-roof=true]")).toHaveCount(0);
 });

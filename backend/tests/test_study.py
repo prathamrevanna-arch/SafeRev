@@ -110,3 +110,26 @@ def test_no_equipment_has_no_invented_route():
     m = analyze(plan(), Study(extinguishers=[]), start=(11, 2))
     assert m["ext"]["destination"] is None
     assert m["ext"]["missing"] == len(m["ext"]["cells"])
+
+
+@pytest.mark.parametrize("label", ["A", "B"])
+def test_automatic_layout_rechecks_full_sample_and_preserves_source(label):
+    x = plan(label)
+    s = Study(heads=[], extinguishers=[])
+    results = analyze(x, s, True)
+    hints = results["hints"]
+    heads = [h["point"] for h in hints if h["kind"] == "heads"]
+    units = [h["point"] for h in hints if h["kind"] == "extinguishers"]
+    assert len(heads) == 10
+    assert len(units) == (1 if label == "A" else 2)
+    assert s.extinguishers == s.heads == [] and x.study is None
+    assert all(h["space"] and h["gain"] > 0 for h in hints)
+    preview = analyze(x, Study(heads=heads, extinguishers=units), True)
+    assert preview["ext"]["outside"] == preview["sprinkler"]["outside"] == 0
+    assert not preview["sprinkler"]["conflicts"]
+    assert not preview["hints"]
+
+
+def test_head_search_does_not_propose_in_excluded_room():
+    m = analyze(plan(), Study(heads=[], exclude=["ROOM-02"]), True)
+    assert m["hints"] and all(h["space"] != "ROOM-02" for h in m["hints"])

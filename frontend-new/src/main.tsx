@@ -2,7 +2,6 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App, { ReviewBoundary } from "./App";
 import "./styles.css";
-import StudyDemo from "./StudyDemo";
 
 class AppErrorBoundary extends React.Component<
   React.PropsWithChildren,
@@ -26,11 +25,7 @@ class AppErrorBoundary extends React.Component<
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      {new URLSearchParams(location.search).get("demo") === "routes" ? (
-        <StudyDemo />
-      ) : (
-        <App />
-      )}
+      <App />
     </AppErrorBoundary>
   </React.StrictMode>,
 );
