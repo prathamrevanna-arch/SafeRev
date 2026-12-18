@@ -60,6 +60,7 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await expect(page.locator(".finding-card")).toHaveCount(0);
   await button(/Compare plans and run checks/).click();
   await expect(page.locator(".state-fail")).toHaveCount(3);
+  await page.getByText("Export a copy", { exact: true }).click();
   const evidence = page.waitForEvent("download");
   await button(/Download review evidence/).click();
   const snapshot = JSON.parse(
