@@ -164,6 +164,25 @@ export default function StudyPanel({
   const [origin, pick] = useState<Point2D | null>(null);
   const [placing, place] = useState(false);
   const [retry, reload] = useState(0);
+  const toolPicker = useRef<HTMLDetailsElement>(null);
+  function closeToolPicker(focus = false) {
+    const picker = toolPicker.current;
+    if (!picker?.open) return;
+    picker.open = false;
+    if (focus) picker.querySelector("summary")?.focus();
+  }
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !toolPicker.current?.contains(event.target)
+      ) {
+        closeToolPicker();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
   const [maps, show] = useState<MapData[]>([]);
   const [loading, wait] = useState(true);
   const [error, warn] = useState(""),
@@ -361,25 +380,63 @@ export default function StudyPanel({
           ).length;
   return (
     <div className="plan-review">
-      <div className="review-tool-heading">
-        <span className="review-kicker">Review tools</span>
-        <p>{modeHelp[mode]}</p>
-      </div>
-      <div className="plan-modes" role="group" aria-label="Plan views">
-        {(Object.keys(names) as Mode[]).map((k) => (
-          <button key={k} aria-pressed={mode === k} onClick={() => select(k)}>
-            <span className="review-tool-name">
-              {names[k]}
-              {!!count(k) && (
-                <b>
-                  {k === "faults" ? "" : "+"}
-                  {count(k)}
-                </b>
-              )}
-            </span>
-            <small>{modeShort[k]}</small>
-          </button>
-        ))}
+      <div className="stage-tool-row">
+        <div className="stage-active-tool">
+          <b>{names[mode]}</b>
+          <p>{modeHelp[mode]}</p>
+        </div>
+        <details
+          ref={toolPicker}
+          className="stage-tool-picker"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && toolPicker.current?.open) {
+              event.stopPropagation();
+              closeToolPicker(true);
+            }
+          }}
+        >
+          <summary>
+            Switch tool <span aria-hidden="true">⌄</span>
+          </summary>
+          <div className="stage-tool-menu" role="group" aria-label="Plan views">
+            {(
+              [
+                { title: "Plan review", modes: ["faults", "travel"] },
+                { title: "Equipment studies", modes: ["ext", "sprinkler"] },
+              ] as { title: string; modes: Mode[] }[]
+            ).map((group) => (
+              <div className="stage-menu-group" key={group.title}>
+                <p className="review-kicker">{group.title}</p>
+                {group.modes.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={mode === k}
+                    onClick={() => {
+                      closeToolPicker(true);
+                      select(k);
+                    }}
+                  >
+                    <span>
+                      <b>{names[k]}</b>
+                      <small>{modeShort[k]}</small>
+                    </span>
+                    {mode === k ? (
+                      <span aria-hidden="true">✓</span>
+                    ) : (
+                      !!count(k) && (
+                        <span className="stage-tool-count">
+                          {k === "faults" ? "" : "+"}
+                          {count(k)}
+                        </span>
+                      )
+                    )}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
       {checks.bar}
       {checks.active ? (

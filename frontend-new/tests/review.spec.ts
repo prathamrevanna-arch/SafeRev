@@ -1,8 +1,15 @@
 import { earlier, current } from "../src/StudyDemo";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { resolve, dirname } from "node:path";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+
+async function choosePlanTool(page: Page, name: RegExp) {
+  await page.locator(".stage-tool-picker > summary").click();
+  const menu = page.getByRole("group", { name: "Plan views" });
+  await menu.getByRole("button", { name }).click();
+  await expect(menu).toBeHidden();
+}
 
 test("revision review, constrained repair, adoption, export and reopen", async ({
   page,
@@ -25,6 +32,16 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await button(/A \/ B revision/).click();
   await button(/Create sample project/).click();
   await expect(page.locator(".sr-frame canvas")).toHaveCount(2);
+  const stage = page.getByRole("region", { name: "3D plan drawing" });
+  const results = page.getByRole("complementary", {
+    name: "Review findings and changes",
+  });
+  const stageBox = await stage.boundingBox(),
+    resultBox = await results.boundingBox();
+  expect(stageBox?.width).toBeGreaterThan(1150);
+  expect(resultBox!.y).toBeGreaterThanOrEqual(stageBox!.y + stageBox!.height);
+  await expect(page.getByRole("group", { name: "Plan views" })).toBeHidden();
+
   await expect(page.locator(".sr-label.fault").first()).toBeVisible();
   await expect(page.locator(".finding-card")).toHaveCount(13);
   await button(/Compare plans and run checks/).click();
@@ -32,7 +49,7 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await expect(page.locator(".finding-card")).toHaveCount(13);
   await button(/Locate in 3D/).click();
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("review.png") });
   await page.getByText(/Placement preferences/).click();
   await page.getByLabel("Allowed room").selectOption("ROOM-02");
@@ -56,7 +73,9 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await page.locator(".project-row").first().click();
   await expect(page.locator(".finding-card")).toHaveCount(13);
   await expect(page.locator(".state-fail")).toHaveCount(0);
+  await page.getByText("Plan versions", { exact: true }).click();
   await page.getByLabel("Current plan B").selectOption({ index: 0 });
+  await page.getByText("Plan versions", { exact: true }).click();
   await expect(page.locator(".finding-card")).toHaveCount(0);
   await button(/Compare plans and run checks/).click();
   await expect(page.locator(".state-fail")).toHaveCount(3);
@@ -68,9 +87,9 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   );
   expect(snapshot.revisions.length).toBeGreaterThanOrEqual(3);
   expect(snapshot.revisions[0].layout.elements.length).toBeGreaterThan(0);
-  await button(/^Exit routes/).click();
+  await choosePlanTool(page, /^Exit routes/);
   await expect(page.locator(".sr-label.start")).toHaveCount(2);
-  await button(/^Extinguishers/).click();
+  await choosePlanTool(page, /^Extinguishers/);
   await expect(page.locator(".planning-note")).toContainText(
     "No extinguisher data",
   );
@@ -79,11 +98,11 @@ test("revision review, constrained repair, adoption, export and reopen", async (
   await expect(page.locator(".inventory-state")).toHaveText(
     "All sampled points covered",
   );
-  await button(/^Sprinklers/).click();
+  await choosePlanTool(page, /^Sprinklers/);
   await expect(page.locator(".sr-frame[data-roof=true]")).toHaveCount(2);
   await expect(page.locator(".placement-list button")).toHaveCount(10);
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("roof.png") });
   await button(/^Try all/).click();
   await expect(page.locator(".inventory-state")).toHaveText(
@@ -125,11 +144,18 @@ test("one workspace, independent cameras and example equipment", async ({
   await expect(page.locator(".sr-frame canvas")).toHaveCount(2);
   await expect(page.locator(".state-fail").first()).toBeVisible();
   await expect(page.locator(".sr-label.fault").first()).toBeVisible();
-  await expect(btn(/Sprinklers/)).toContainText("+1");
+  const picker = page.locator(".stage-tool-picker > summary");
+  await picker.click();
+  await expect(
+    page
+      .getByRole("group", { name: "Plan views" })
+      .getByRole("button", { name: /Sprinklers/ }),
+  ).toContainText("+1");
+  await picker.press("Escape");
   const a = page.locator(".sr-frame").first(),
     b = page.locator(".sr-frame").last();
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("faults.png") });
   // Fractional flex heights make locator screenshots include the neighboring
   // canvas in the first pixel row. Compare only pixels inside each frame.
@@ -158,25 +184,25 @@ test("one workspace, independent cameras and example equipment", async ({
   expect(imgA.equals(await interior(a))).toBe(false);
   expect(imgB.equals(await interior(b))).toBe(true);
   await btn(/^Fit 3D/).click();
-  await btn(/^Extinguishers/).click();
+  await choosePlanTool(page, /^Extinguishers/);
   await expect(page.locator(".placement-list button")).toHaveCount(1);
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("ext.png") });
   await btn(/^Try this location/).click();
   await expect(page.locator(".inventory-state")).toHaveText(
     "All sampled points covered",
   );
-  await btn(/^Sprinklers/).click();
+  await choosePlanTool(page, /^Sprinklers/);
   await expect(page.locator(".placement-list button")).toHaveCount(1);
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("example.png") });
   await btn(/^Try this location/).click();
   await expect(page.locator(".inventory-state")).toHaveText(
     "All sampled points covered",
   );
-  await btn(/^Plan faults/).click();
+  await choosePlanTool(page, /^Plan faults/);
   await expect(page.locator(".finding-card").first()).toBeVisible();
   await expect(page.locator(".sr-frame[data-roof=true]")).toHaveCount(0);
 });
@@ -216,13 +242,13 @@ test("single plan uses the equipment draft for Agnes and explains its markers", 
   await btn(/Save plans and run review/).click();
   await btn(/How were exits/).click();
   await expect(page.locator(".exit-list")).toContainText("EXIT-01");
-  await btn(/^Sprinklers/).click();
+  await choosePlanTool(page, /^Sprinklers/);
   await expect(page.locator(".coverage-summary")).toContainText("803 / 803");
   await btn(/^Try all/).click();
   await expect(page.locator(".inventory-state")).toContainText(
     "All sampled points covered",
   );
-  await btn(/^Extinguishers/).click();
+  await choosePlanTool(page, /^Extinguishers/);
   await expect(page.locator(".placement-list")).toContainText(
     "234 new floor samples",
   );
@@ -230,13 +256,13 @@ test("single plan uses the equipment draft for Agnes and explains its markers", 
     "169 new floor samples",
   );
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("single.png") });
   await btn(/^Try all/).click();
   await expect(page.locator(".inventory-state")).toContainText(
     "All sampled points covered",
   );
-  await btn(/^Plan faults/).click();
+  await choosePlanTool(page, /^Plan faults/);
   await page.getByText(/Placement preferences/).click();
   await page.getByLabel("Ask Agnes to choose").uncheck();
   const request = page.waitForRequest((r) => r.url().endsWith("/agnes/runs"));
@@ -279,7 +305,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
     });
   await btn(/Save plans and run review/).click();
 
-  await btn(/^Exit routes/).click();
+  await choosePlanTool(page, /^Exit routes/);
   await btn(/^Block an exit/).click();
   await expect(page.locator(".check-result")).toContainText(
     "394 floor samples",
@@ -293,7 +319,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
     page.locator(".sr-label").filter({ hasText: "Blocked" }),
   ).toBeVisible();
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("fire.png") });
   await btn(/^Door swings/).click();
   await expect(page.locator(".check-result")).toContainText("2 unmodeled");
@@ -301,7 +327,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
   await page.getByLabel("Preview swing").selectOption("right");
   await expect(page.locator(".clash").first()).toContainText("0.50 m");
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("doors.png") });
   await btn(/^Exit signs/).click();
   await expect(btn(/Show without signs/)).toBeVisible();
@@ -309,7 +335,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
     page.locator(".sr-label").filter({ hasText: "Sign 1" }),
   ).toBeVisible();
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("signs.png") });
   await btn(/Show without signs/).click();
   await expect(
@@ -317,7 +343,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
   ).toHaveCount(0);
   await btn(/^Walking routes/).click();
   await expect(page.locator(".sr-label.start")).toHaveCount(1);
-  await btn(/^Plan faults/).click();
+  await choosePlanTool(page, /^Plan faults/);
   await expect(btn(/^Run plan checks/)).toBeVisible();
   await expect(page.locator(".draft-warning")).toHaveCount(0);
 });
@@ -351,7 +377,7 @@ test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
     });
   await btn(/Save plans and run review/).click();
 
-  await btn(/^Exit routes/).click();
+  await choosePlanTool(page, /^Exit routes/);
 
   await btn(/^Block an exit/).click();
   await expect(page.locator(".exit-choices button")).toHaveCount(2);
@@ -364,14 +390,14 @@ test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
   await btn(/^D2/).click();
   await expect(page.locator(".clash").last()).toContainText("30 occupants");
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("office-door.png") });
   await btn(/^Exit signs/).click();
   await expect(page.locator(".exit-check h3")).toContainText(
     "0 samples still blind",
   );
   await page
-    .locator(".workspace-grid")
+    .locator(".review-stage")
     .screenshot({ path: info.outputPath("office-signs.png") });
   await btn(/^Door swings/).click();
   await page.getByLabel("Preview swing").selectOption("left");
@@ -379,7 +405,7 @@ test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
   await expect(
     page.getByText(/Saved and checked a new revision/),
   ).toBeVisible();
-  await btn(/^Exit routes/).click();
+  await choosePlanTool(page, /^Exit routes/);
   await btn(/^Door swings/).click();
   await btn(/^D2/).click();
   await expect(page.getByLabel("Preview swing")).toHaveValue("left");
@@ -397,8 +423,24 @@ test("mobile review explains door settings and keeps them out of the default vie
   await button(/Add a plan/).click();
   await button(/A \/ B revision/).click();
   await button(/Create sample project/).click();
-  await expect(page.getByRole("group", { name: "Plan views" })).toBeVisible();
-  await expect(page.getByText("Paths, doors and signs")).toBeVisible();
+  const menu = page.getByRole("group", { name: "Plan views" });
+  await expect(menu).toBeHidden();
+  const stage = page.getByRole("region", { name: "3D plan drawing" });
+  const results = page.getByRole("complementary", {
+    name: "Review findings and changes",
+  });
+  const drawingBox = await stage.boundingBox();
+  const resultsBox = await results.boundingBox();
+  expect(drawingBox).not.toBeNull();
+  expect(resultsBox).not.toBeNull();
+  expect(drawingBox!.width).toBeGreaterThan(360);
+  expect(resultsBox!.y).toBeGreaterThanOrEqual(
+    drawingBox!.y + drawingBox!.height,
+  );
+  await page.locator(".stage-tool-picker > summary").click();
+  await expect(menu.getByText("Paths, doors and signs")).toBeVisible();
+  await page.locator(".stage-tool-picker > summary").press("Escape");
+  await expect(menu).toBeHidden();
   await expect(
     page.getByRole("heading", { name: "Plan inputs and repair settings" }),
   ).toBeVisible();
@@ -407,7 +449,9 @@ test("mobile review explains door settings and keeps them out of the default vie
   });
   const hinge = inputs.getByLabel(/Fixed end of the door/);
   await expect(hinge).toBeHidden();
-  await button(/Jump to plan inputs/).click();
+  await button(/^Results/).click();
+  await expect(results).toBeFocused();
+  await button(/Plan inputs/).click();
   await expect(inputs.getByRole("heading")).toBeFocused();
   await inputs.getByText("Plan details", { exact: true }).click();
   await inputs.getByText("Doors and connections", { exact: true }).click();
@@ -423,7 +467,7 @@ test("mobile review explains door settings and keeps them out of the default vie
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(391);
-  await button(/^Exit routes/).click();
+  await choosePlanTool(page, /^Exit routes/);
   await button(/^Door swings/).click();
   await expect(page.getByLabel("Preview hinge")).toBeVisible();
   await expect(page.getByText(/fixed pivot/)).toBeVisible();
