@@ -202,6 +202,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  egress: (
+    body: {
+      plan: LayoutDocument;
+      mode: "block" | "doors" | "signs";
+      center: [number, number] | null;
+      closed: string | null;
+      radius: number;
+      reach: number;
+      threshold: number | null;
+    },
+    signal: AbortSignal,
+  ) =>
+    request<import("./ExitTools").Report>("/egress", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    }),
   study: (
     plan: LayoutDocument,
     start?: [number, number] | null,

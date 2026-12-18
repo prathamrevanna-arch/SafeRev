@@ -1,3 +1,4 @@
+import symbols from "./routeSymbols.json";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type {
@@ -59,6 +60,7 @@ export function build(
 ) {
   const scene = new T.Scene(),
     labels: { p: T.Vector3; text: string; tone: string }[] = [];
+  const scenario = study?.scenario;
   const sun = new T.DirectionalLight(0xfff6e8, 2.1);
   sun.position.set(5, 10, 4);
   scene.add(sun, new T.HemisphereLight(0xe3f4ff, 0xa5b6c0, 1.9));
@@ -201,7 +203,14 @@ export function build(
         if (!roof && !hasWalls)
           for (const r of g.coordinates)
             segments(r, (p, q) => partition(p, q, view.thickness, true));
-        if (view.labels)
+        if (
+          view.labels &&
+          !(
+            scenario?.mode === "block" &&
+            scenario.center &&
+            dist(scenario.center, [center.x, -center.z]) < 1.2
+          )
+        )
           labels.push({
             p: center,
             text: String(e.properties.name || e.id),
@@ -278,6 +287,7 @@ export function build(
     if (
       t === "door" &&
       g.kind === "linestring" &&
+      scenario?.mode !== "doors" &&
       e.properties.hinge &&
       e.properties.swing_side
     ) {
@@ -304,8 +314,16 @@ export function build(
     )
       labels.push({
         p: vec(g.kind === "point" ? g.coordinates : g.coordinates[0], 0.75),
-        text: "Marked exit",
-        tone: "exit",
+        text:
+          scenario?.mode === "block" && scenario.closed === e.id
+            ? "Closed"
+            : scenario
+              ? e.id
+              : "Marked exit",
+        tone:
+          scenario?.mode === "block" && scenario.closed === e.id
+            ? "fault"
+            : "exit",
       });
     if (marked)
       outline(
@@ -357,21 +375,32 @@ export function build(
       mat = new T.MeshStandardMaterial({ transparent: true, opacity: 0.8 });
     resources.add(tile);
     resources.add(mat);
-    const tiles = new T.InstancedMesh(tile, mat, heat.cells.length);
-    heat.cells.forEach(([x, y, value], index) => {
+    const cells = scenario?.cells ?? heat.cells;
+    const palette: Record<string, string> = {
+      prior: "#65717b",
+      zone: "#ff8328",
+      open: "#00a782",
+      lost: "#ee2332",
+      linked: "#368ada",
+      blind: "#dc3954",
+    };
+    const tiles = new T.InstancedMesh(tile, mat, cells.length);
+    cells.forEach(([x, y, value], index) => {
       tiles.setMatrixAt(index, new T.Matrix4().makeTranslation(x, 0.055, -y));
       tiles.setColorAt(
         index,
         new T.Color(
-          study.lost?.has(x + "," + y)
-            ? "#ff2089"
-            : value == null
-              ? "#863ad1"
-              : value > heat.limit
-                ? "#ee2332"
-                : value > heat.limit * 0.8
-                  ? "#db7927"
-                  : "#009673",
+          typeof value === "string"
+            ? palette[value]
+            : study.lost?.has(x + "," + y)
+              ? "#ff2089"
+              : value == null
+                ? "#863ad1"
+                : value > heat.limit
+                  ? "#ee2332"
+                  : value > heat.limit * 0.8
+                    ? "#db7927"
+                    : "#009673",
         ),
       );
     });
@@ -414,11 +443,128 @@ export function build(
         });
     }
   }
+  // Blender-authored symbols are instanced at the coordinates used in the analysis.
+  function symbol(
+    kind: keyof typeof symbols,
+    p: Point2D,
+    h: number,
+    angle = 0,
+    x = 1,
+    y = 1,
+    z = 1,
+  ) {
+    for (const part of symbols[kind]) {
+      const geom = new T.BufferGeometry();
+      geom.setAttribute(
+        "position",
+        new T.Float32BufferAttribute(part.vertices, 3),
+      );
+      geom.setIndex(part.faces);
+      geom.computeVertexNormals();
+      const obj = mesh(geom, part.color);
+      obj.rotation.y = angle;
+      obj.position.copy(vec(p, h));
+      obj.scale.set(x, y, z);
+      if (kind === "fire" || kind === "sign") {
+        obj.material.emissive.set(part.color);
+        obj.material.emissiveIntensity = 0.32;
+      }
+    }
+  }
+  const direction = (p: Point2D, q: Point2D) =>
+    Math.atan2(q[1] - p[1], q[0] - p[0]);
+  if (scenario?.mode === "block" && scenario.center) {
+    const { center, radius } = scenario;
+    mesh(
+      new T.CylinderGeometry(radius, radius, 0.09, 64),
+      "#ff5621",
+      0.52,
+    ).position.copy(vec(center, 0.12));
+    const rim = mesh(new T.TorusGeometry(radius, 0.04, 8, 64), "#ff4318");
+    rim.rotation.x = Math.PI / 2;
+    rim.position.copy(vec(center, 0.18));
+    symbol("fire", center, 0.18);
+    if (view.labels)
+      labels.push({ p: vec(center, 1.32), text: "Blocked", tone: "fault" });
+  }
+  if (scenario?.mode === "signs" && study?.showSigns) {
+    const y = Math.min(2.3, view.height - 0.2);
+    scenario.signs.forEach((s, i) => {
+      const angle = direction(s.point, s.to);
+      symbol("sign", s.point, y, angle, 1.25, 1, 1.25);
+      mesh(new T.CylinderGeometry(0.015, 0.015, y), "#32443e").position.copy(
+        vec(s.point, y / 2),
+      );
+      const ring = mesh(new T.TorusGeometry(0.14, 0.025, 8, 20), "#ffce5f");
+      ring.rotation.x = Math.PI / 2;
+      ring.position.copy(vec(s.point, 0.15));
+      for (let n = 0; n < dist(s.point, s.to); n += 0.35) {
+        const point = (d: number): Point2D => [
+          s.point[0] + Math.cos(angle) * d,
+          s.point[1] + Math.sin(angle) * d,
+        ];
+        bar(
+          point(n),
+          point(Math.min(n + 0.18, dist(s.point, s.to))),
+          0.14,
+          0.03,
+          "#ffcd5b",
+        );
+      }
+      if (view.labels)
+        labels.push({
+          p: vec(s.point, y + 0.46),
+          text: "Sign " + (i + 1),
+          tone: "proposed",
+        });
+    });
+  }
+  if (scenario?.mode === "doors") {
+    const focusId =
+      scenario.doors.find((d) => d.id === study?.door)?.id ??
+      scenario.doors[0]?.id;
+    for (const d of scenario.doors) {
+      const active = focusId === d.id;
+      const coords = plan.elements.find((e) => e.id === d.id)?.geometry;
+      if (active && coords?.kind === "linestring" && view.labels)
+        [coords.coordinates[0], coords.coordinates.at(-1)!].forEach((pt, i) =>
+          labels.unshift({
+            p: vec(pt, 0.82),
+            text: "End " + String(i + 1),
+            tone: "proposed",
+          }),
+        );
+      const p = d.hinge,
+        q = d.arc.at(-1);
+      if (!p || !q) continue;
+      const flagged = d.hits.length + d.pinches.length + d.notes.length > 0;
+      const c = flagged ? "#f43832" : "#399bfe";
+      polygon([[p, ...d.arc, p]], 0.08, 0.025, c, active ? 0.74 : 0.44);
+      segments(d.arc, (u, v) => bar(u, v, 0.13, 0.037, c));
+      symbol(
+        "leaf",
+        p,
+        0.12,
+        direction(p, q),
+        dist(p, q),
+        view.solid ? Math.min(2.05, view.height) : 0.69,
+        1,
+      );
+      bar(p, q, 0.14, 0.07, active ? "#ffdc66" : c);
+      if (view.labels)
+        for (const w of d.pinches)
+          labels.push({
+            p: vec(w.point, 1.66),
+            text: w.remaining.toFixed(2) + " m left",
+            tone: "fault",
+          });
+    }
+  }
   for (const [i, p] of (plan.study?.extinguishers ?? []).entries()) {
     model(4, vec(p, 0.59), 1, 1, 1, 0);
     if (
       view.labels &&
-      (!study || study.layer === "ext") &&
+      (!study || study.layer === "ext" || scenario?.mode === "doors") &&
       study?.heat.destination !== "EXT " + (i + 1)
     )
       labels.push({ p: vec(p, 1.46), text: "EXT " + (i + 1), tone: "object" });

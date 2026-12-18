@@ -249,3 +249,137 @@ test("single plan uses the equipment draft for Agnes and explains its markers", 
     page.locator(".sr-label").filter({ hasText: "EXT 1" }).first(),
   ).toBeVisible();
 });
+
+test("3D route scenarios use an uploaded plan and keep the source intact", async ({
+  page,
+}, info) => {
+  const btn = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await btn(/Choose or create a project/).click();
+  await btn(/Create a new project/).click();
+  await btn(/Create and continue/).click();
+  await btn(/Add a plan/).click();
+  await btn(/SafeRev JSON/).click();
+  const fixture = JSON.parse(
+    (
+      await readFile(
+        resolve(dirname(info.file), "../../fixtures/layouts/c03_vA.json"),
+        "utf8",
+      )
+    ).replace(/^\\uFEFF/, ""),
+  );
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "single.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(fixture)),
+    });
+  await btn(/Save plans and run review/).click();
+
+  await btn(/^Exit routes/).click();
+  await btn(/^Block an exit/).click();
+  await expect(page.locator(".check-result")).toContainText(
+    "394 floor samples",
+  );
+  await btn(/^Top$/).click();
+  await page.locator(".sr-frame").first().click();
+  await expect(btn(/Clear fire marker/)).toBeVisible();
+  await expect(page.locator(".room-check")).toHaveCount(3);
+  await btn(/^Fit 3D/).click();
+  await expect(
+    page.locator(".sr-label").filter({ hasText: "Blocked" }),
+  ).toBeVisible();
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("fire.png") });
+  await btn(/^Door swings/).click();
+  await expect(page.locator(".check-result")).toContainText("2 unmodeled");
+  await page.getByLabel("Preview hinge").selectOption("start");
+  await page.getByLabel("Preview swing").selectOption("right");
+  await expect(page.locator(".clash").first()).toContainText("0.50 m");
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("doors.png") });
+  await btn(/^Exit signs/).click();
+  await expect(btn(/Show without signs/)).toBeVisible();
+  await expect(
+    page.locator(".sr-label").filter({ hasText: "Sign 1" }),
+  ).toBeVisible();
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("signs.png") });
+  await btn(/Show without signs/).click();
+  await expect(
+    page.locator(".sr-label").filter({ hasText: "Sign 1" }),
+  ).toHaveCount(0);
+  await btn(/^Walking routes/).click();
+  await expect(page.locator(".sr-label.start")).toHaveCount(1);
+  await btn(/^Plan faults/).click();
+  await expect(btn(/^Run plan checks/)).toBeVisible();
+  await expect(page.locator(".draft-warning")).toHaveCount(0);
+});
+
+test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
+  const btn = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await btn(/Choose or create a project/).click();
+  await btn(/Create a new project/).click();
+  await btn(/Create and continue/).click();
+  await btn(/Add a plan/).click();
+  await btn(/SafeRev JSON/).click();
+  const fixture = JSON.parse(
+    (
+      await readFile(
+        resolve(
+          dirname(info.file),
+          "../../fixtures/layouts/two_exit_office.json",
+        ),
+        "utf8",
+      )
+    ).replace(/^\\uFEFF/, ""),
+  );
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "single.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(fixture)),
+    });
+  await btn(/Save plans and run review/).click();
+
+  await btn(/^Exit routes/).click();
+
+  await btn(/^Block an exit/).click();
+  await expect(page.locator(".exit-choices button")).toHaveCount(2);
+  await expect(page.locator(".check-result")).toContainText("0 floor samples");
+  await btn(/^Close WEST/).click();
+  await expect(page.locator(".exit-check")).toContainText("WEST closed.");
+  await btn(/^Door swings/).click();
+  await expect(page.locator(".clash").first()).toContainText("Extinguisher 1");
+  await page.getByLabel("Occupancy threshold").fill("25");
+  await btn(/^D2/).click();
+  await expect(page.locator(".clash").last()).toContainText("30 occupants");
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("office-door.png") });
+  await btn(/^Exit signs/).click();
+  await expect(page.locator(".exit-check h3")).toContainText(
+    "0 samples still blind",
+  );
+  await page
+    .locator(".workspace-grid")
+    .screenshot({ path: info.outputPath("office-signs.png") });
+  await btn(/^Door swings/).click();
+  await page.getByLabel("Preview swing").selectOption("left");
+  await btn(/Save as new revision/).click();
+  await expect(
+    page.getByText(/Saved and checked a new revision/),
+  ).toBeVisible();
+  await btn(/^Exit routes/).click();
+  await btn(/^Door swings/).click();
+  await btn(/^D2/).click();
+  await expect(page.getByLabel("Preview swing")).toHaveValue("left");
+});

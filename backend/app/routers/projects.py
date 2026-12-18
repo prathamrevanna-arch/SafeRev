@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.app.access import identity
 from backend.app.db import connect
+from backend.app.engine.egress import EgressRequest
+from backend.app.engine.egress import run as run_egress
 from backend.app.engine.geometry import GeometryValidationError, validate_geometry
 from backend.app.engine.profiles import get_demo_profile, list_demo_profiles
 from backend.app.engine.scenarios import get_demo_scenario, list_demo_scenarios
@@ -338,6 +340,17 @@ def import_dxf_upload(project_id: str, payload: DxfImportRequest):
         "layout": normalized.model_dump(mode="json"),
         "warnings": all_warnings,
     }
+
+
+@router.post("/egress")
+def preview_egress(request: EgressRequest):
+    try:
+        normalized, _ = validate_geometry(request.plan)
+        if normalized.unit_resolution_status == "UNRESOLVED":
+            raise ValueError("Confirm drawing units before running this check.")
+        return run_egress(request.model_copy(update={"plan": normalized}))
+    except (ValueError, GeometryValidationError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/study")

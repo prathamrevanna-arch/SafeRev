@@ -1,3 +1,4 @@
+import { useExitTools, type Report } from "./ExitTools";
 import { createPortal } from "react-dom";
 import "./study.css";
 import { useState, lazy, Suspense, useEffect, useMemo, useRef } from "react";
@@ -54,6 +55,9 @@ export type MapData = {
   }[];
 };
 export type Overlay = {
+  scenario?: Report;
+  showSigns?: boolean;
+  door?: string;
   heat: Heat;
   step: number;
   layer: Layer;
@@ -174,6 +178,13 @@ export default function StudyPanel({
     onDraft(history.length ? draft : null);
     return () => onDraft(null);
   }, [draft, history.length, onDraft]);
+  const checks = useExitTools(
+    mode === "travel",
+    history.length ? draft : plan,
+    baseline,
+    onSave,
+    busy,
+  );
   const exits = plan.elements.filter((e) => e.type === "exit");
   // Unknown equipment is modeled as an empty inventory for planning only.
   // Saving passes the unchanged null through unless the reviewer edits that inventory.
@@ -339,61 +350,72 @@ export default function StudyPanel({
           </button>
         ))}
       </div>
-      {!faults && (
-        <div className="plan-tip">
-          {placing
-            ? "Click the " +
-              (ceiling ? "roof" : "floor") +
-              " on the current plan to place " +
-              (ceiling ? "a sprinkler." : "an extinguisher.")
-            : ceiling
-              ? "Gold markers are suggestions. Floor colors show coverage from the sprinklers you have placed."
-              : mode === "ext" && !inventory?.length
-                ? "Gold markers are suggestions. Add a location to see walking routes."
-                : "Click a colored floor tile on the current plan to choose your start."}
-        </div>
+      {checks.bar}
+      {checks.active ? (
+        <div className="plan-tip">{checks.hint}</div>
+      ) : (
+        !faults && (
+          <div className="plan-tip">
+            {placing
+              ? "Click the " +
+                (ceiling ? "roof" : "floor") +
+                " on the current plan to place " +
+                (ceiling ? "a sprinkler." : "an extinguisher.")
+              : ceiling
+                ? "Gold markers are suggestions. Floor colors show coverage from the sprinklers you have placed."
+                : mode === "ext" && !inventory?.length
+                  ? "Gold markers are suggestions. Add a location to see walking routes."
+                  : "Click a colored floor tile on the current plan to choose your start."}
+          </div>
+        )
       )}
       <Suspense fallback={<p>Loading your plan…</p>}>
         <Viewer
-          layout={draft}
+          layout={checks.active ? checks.preview : draft}
           earlier={baseline}
           findings={faults ? findings : []}
           baseline={faults ? baselineFindings : []}
           focus={faults ? focus : ""}
           roof={ceiling}
           studyMode={!faults}
-          overlayData={overlay(current)}
-          previousData={overlay(prior)}
+          overlayData={checks.active ? checks.overlay(0) : overlay(current)}
+          previousData={checks.active ? checks.overlay(1) : overlay(prior)}
           onPlace={
-            faults
-              ? undefined
-              : placing
-                ? (pt) => add([pt])
-                : !ceiling && (!equipment || inventory?.length)
-                  ? (pt) => pick(pt)
-                  : undefined
+            checks.active
+              ? checks.place
+              : faults
+                ? undefined
+                : placing
+                  ? (pt) => add([pt])
+                  : !ceiling && (!equipment || inventory?.length)
+                    ? (pt) => pick(pt)
+                    : undefined
           }
         />
       </Suspense>
-      {!faults && (
-        <div className="plan-colors">
-          {hints.length > 0 && (
-            <span style={{ color: "#ffe086" }}>+ Proposed</span>
-          )}
-          {(!equipment || !!inventory?.length || !!then?.points?.length) && (
-            <>
-              <span style={{ color: "#69e5c3" }}>■ Covered</span>
-              <span style={{ color: "#ffaf62" }}>■ Near limit</span>
-              <span style={{ color: "#ff7777" }}>■ Beyond limit</span>
-              <span style={{ color: "#c598ff" }}>
-                ■ {ceiling ? "Uncovered" : "Unreachable"}
-              </span>
-              {!!lost.size && (
-                <span style={{ color: "#ff80b9" }}>■ Lost in B</span>
-              )}
-            </>
-          )}
-        </div>
+      {checks.active ? (
+        <div className="plan-colors">{checks.legend}</div>
+      ) : (
+        !faults && (
+          <div className="plan-colors">
+            {hints.length > 0 && (
+              <span style={{ color: "#ffe086" }}>+ Proposed</span>
+            )}
+            {(!equipment || !!inventory?.length || !!then?.points?.length) && (
+              <>
+                <span style={{ color: "#69e5c3" }}>■ Covered</span>
+                <span style={{ color: "#ffaf62" }}>■ Near limit</span>
+                <span style={{ color: "#ff7777" }}>■ Beyond limit</span>
+                <span style={{ color: "#c598ff" }}>
+                  ■ {ceiling ? "Uncovered" : "Unreachable"}
+                </span>
+                {!!lost.size && (
+                  <span style={{ color: "#ff80b9" }}>■ Lost in B</span>
+                )}
+              </>
+            )}
+          </div>
+        )
       )}
       {side &&
         !faults &&
@@ -402,472 +424,498 @@ export default function StudyPanel({
             <button className="back-faults" onClick={() => select("faults")}>
               ← Plan faults
             </button>
-            <h2>{names[mode]}</h2>
-            <p>
-              {mode === "travel"
-                ? exits.length
-                  ? "Routes end at exits marked in your plan. Confirm each one leads outside."
-                  : "No exit is marked. Add an exit to the plan or map the exit layer before checking routes."
-                : ceiling
-                  ? "Try the suggested layout or place a sprinkler on the roof. Existing sprinklers stay in place."
-                  : "Choose a spot or try the full layout. Agnes will keep access to the units you add clear."}
-            </p>
-            {mode === "travel" && !!exits.length && (
-              <section className="exit-list">
-                {exits.map((e) => {
-                  const pt =
-                    e.geometry.kind === "point" ? e.geometry.coordinates : null;
-                  const door =
-                    pt &&
-                    plan.elements.find((d) => {
-                      if (d.type !== "door" || d.geometry.kind !== "linestring")
-                        return false;
-                      const a = d.geometry.coordinates[0],
-                        b =
-                          d.geometry.coordinates[
-                            d.geometry.coordinates.length - 1
-                          ];
-                      return (
-                        Math.hypot(
-                          (a[0] + b[0]) / 2 - pt[0],
-                          (a[1] + b[1]) / 2 - pt[1],
-                        ) < 1e-6
-                      );
-                    });
-                  return (
-                    <div key={e.id}>
-                      <b>{e.id}</b> {pt && "(" + pt.join(", ") + " m)"}
-                      <p>
-                        {e.source_ref?.layer
-                          ? "Mapped from layer " + e.source_ref.layer
-                          : "Marked as an exit in the uploaded plan."}{" "}
-                        {door?.properties.connects &&
-                          "This door connects " +
-                            door.properties.connects
-                              .map((id) => room(plan, id))
-                              .join(" and ") +
-                            ". Check this marker before relying on the route."}
-                      </p>
-                    </div>
-                  );
-                })}
-              </section>
-            )}
-            {error && (
-              <div role="alert">
-                {error} <button onClick={() => reload(retry + 1)}>Retry</button>
-              </div>
-            )}
-            {priorError && <p>Earlier plan unavailable. {priorError}</p>}
-            {loading && <p role="status">Checking the plan…</p>}
-            {current && now && (
+            {checks.active ? (
+              checks.panel
+            ) : (
               <>
-                {equipment && inventory == null && (
-                  <p className="planning-note">
-                    No {label} data supplied. Check what is installed before
-                    using these suggestions.
-                  </p>
-                )}
-                {equipment && now.cells.length > 0 && (
-                  <div className="coverage-summary">
-                    <div>
-                      <span>
-                        {inventory == null
-                          ? "Assuming none installed"
-                          : history.length
-                            ? "Your draft"
-                            : "Saved plan"}
-                      </span>
-                      <b>
-                        {now.cells.length - now.outside} / {now.cells.length}
-                      </b>
-                    </div>
-                    {!!hints.length && (
-                      <div>
-                        <span>With all suggestions</span>
-                        <b>
-                          {now.cells.length - remaining} / {now.cells.length}
-                        </b>
-                      </div>
-                    )}
-                    <small>
-                      {ceiling
-                        ? "Ceiling samples within reach"
-                        : "Floor samples within " +
-                          now.limit +
-                          " m walking distance"}
-                    </small>
-                  </div>
-                )}
-                {mode === "ext" && !!hints.length && (
-                  <>
-                    <p>
-                      {(now.components ?? 0) > 1
-                        ? "The floor splits into " +
-                          now.components +
-                          " areas with no clear walk between them at 0.90 m width. Each needs separate access."
-                        : "These locations reach the most additional floor samples at each step."}
-                    </p>
-                    <details className="method">
-                      <summary>How were these spots chosen?</summary>
-                      <p>
-                        We tested {now.tested ?? "available"} locations near
-                        room and corridor edges on a {current.step} m grid. We
-                        skip door swings and points within 1 m of doors and
-                        exits.
-                      </p>
-                      <p>
-                        For each spot we find the shortest walks around
-                        obstacles. We choose the spot reaching the most new
-                        samples within {now.limit} m. Ties favor the shortest
-                        worst walk, then the shortest total walk. We repeat for
-                        the remaining gaps. These are estimates from a limited
-                        search.
-                      </p>
-                    </details>
-                  </>
-                )}
-                {ceiling && now.rooms && now.rooms.length > 0 && (
-                  <details className="method">
-                    <summary>Coverage by room</summary>
-                    {now.rooms.map((row) => {
-                      const after = now.projected?.rooms.find(
-                        (x) => x.id === row.id,
-                      );
+                <h2>{names[mode]}</h2>
+                <p>
+                  {mode === "travel"
+                    ? exits.length
+                      ? "Routes end at exits marked in your plan. Confirm each one leads outside."
+                      : "No exit is marked. Add an exit to the plan or map the exit layer before checking routes."
+                    : ceiling
+                      ? "Try the suggested layout or place a sprinkler on the roof. Existing sprinklers stay in place."
+                      : "Choose a spot or try the full layout. Agnes will keep access to the units you add clear."}
+                </p>
+                {mode === "travel" && !!exits.length && (
+                  <section className="exit-list">
+                    {exits.map((e) => {
+                      const pt =
+                        e.geometry.kind === "point"
+                          ? e.geometry.coordinates
+                          : null;
+                      const door =
+                        pt &&
+                        plan.elements.find((d) => {
+                          if (
+                            d.type !== "door" ||
+                            d.geometry.kind !== "linestring"
+                          )
+                            return false;
+                          const a = d.geometry.coordinates[0],
+                            b =
+                              d.geometry.coordinates[
+                                d.geometry.coordinates.length - 1
+                              ];
+                          return (
+                            Math.hypot(
+                              (a[0] + b[0]) / 2 - pt[0],
+                              (a[1] + b[1]) / 2 - pt[1],
+                            ) < 1e-6
+                          );
+                        });
                       return (
-                        <p key={row.id}>
-                          <b>{room(plan, row.id)}</b> &middot; {row.heads} in
-                          place{" "}
-                          {after &&
-                            " + " + (after.heads - row.heads) + " suggested"}
-                          <br />
-                          {row.outside} uncovered samples{" "}
-                          {after && " → " + after.outside + " with suggestions"}
-                        </p>
+                        <div key={e.id}>
+                          <b>{e.id}</b> {pt && "(" + pt.join(", ") + " m)"}
+                          <p>
+                            {e.source_ref?.layer
+                              ? "Mapped from layer " + e.source_ref.layer
+                              : "Marked as an exit in the uploaded plan."}{" "}
+                            {door?.properties.connects &&
+                              "This door connects " +
+                                door.properties.connects
+                                  .map((id) => room(plan, id))
+                                  .join(" and ") +
+                                ". Check this marker before relying on the route."}
+                          </p>
+                        </div>
                       );
                     })}
-                    <p>
-                      We check a {current.step} m grid using a {s.radius} m
-                      radius, a {s.wall_limit} m edge limit and {s.area} m² per
-                      sprinkler. Walls block coverage. Existing heads stay
-                      fixed.
-                    </p>
-                  </details>
-                )}
-                {!!now.projected?.conflicts.length && (
-                  <details className="method" open>
-                    <summary>
-                      Still needs attention after adding locations
-                    </summary>
-                    {now.projected.conflicts.map((c, i) => (
-                      <p key={i}>{c}</p>
-                    ))}
-                  </details>
-                )}
-                {equipment && hints.length > 0 && (
-                  <section className="suggestions">
-                    <h3>
-                      {hints.length} suggested{" "}
-                      {hints.length === 1 ? "location" : "locations"}
-                    </h3>
-                    {remaining > 0 && (
-                      <p>
-                        {remaining} samples still out of reach. Check the layout
-                        or adjust the limits.
-                      </p>
-                    )}
-                    <button
-                      className="apply-layout"
-                      onClick={() => add(hints.map((h) => h.point))}
-                    >
-                      {hints.length === 1
-                        ? "Try this location"
-                        : "Try all " + hints.length + " locations"}
-                    </button>
-                    <div className="placement-list">
-                      {hints.map((h, i) => (
-                        <button
-                          key={i}
-                          onClick={() => add([h.point])}
-                          aria-label={
-                            "Try location " +
-                            (i + 1) +
-                            " in " +
-                            room(plan, h.space)
-                          }
-                        >
-                          <b>+{i + 1}</b>
-                          <span>
-                            {room(plan, h.space)}
-                            <small>
-                              {h.point.map((x) => x.toFixed(2)).join(", ")} m ·{" "}
-                              {h.gain}{" "}
-                              {ceiling
-                                ? "ceiling samples"
-                                : "new floor samples"}
-                            </small>
-                            <small>
-                              {h.areas &&
-                                "Serves " +
-                                  h.areas
-                                    .map((id) => room(plan, id))
-                                    .join(" and ")}
-                              {h.longest != null &&
-                                " · Longest walk " +
-                                  h.longest.toFixed(2) +
-                                  " m"}
-                            </small>
-                          </span>
-                          <em>Try</em>
-                        </button>
-                      ))}
-                    </div>
                   </section>
                 )}
-                {equipment && hints.length === 0 && (
-                  <strong className="inventory-state">
-                    {!now.cells.length
-                      ? "No areas selected"
-                      : now.outside
-                        ? "Some samples remain out of reach. Adjust the layout or check the limits."
-                        : now.conflicts?.length
-                          ? "Coverage reached. Check spacing below."
-                          : "All sampled points covered"}
-                  </strong>
+                {error && (
+                  <div role="alert">
+                    {error}{" "}
+                    <button onClick={() => reload(retry + 1)}>Retry</button>
+                  </div>
                 )}
-                {(!equipment ||
-                  (inventory != null &&
-                    (!ceiling ||
-                      earlier ||
-                      !!now.conflicts?.length ||
-                      !!current.missing_spaces.length))) && (
-                  <div className="study-readout" aria-live="polite">
-                    {prior && baseline && (
-                      <p>A · {routeText(prior, baseline, layer)}</p>
-                    )}
-                    {(!ceiling || earlier) && (
-                      <strong>
-                        {earlier ? "B · " : ""}
-                        {routeText(current, draft, layer)}
-                      </strong>
-                    )}
-                    {!ceiling && (
-                      <p>
-                        {now.missing} unreachable floor points ·{" "}
-                        {now.outside - (now.missing ?? 0)} beyond {now.limit} m
+                {priorError && <p>Earlier plan unavailable. {priorError}</p>}
+                {loading && <p role="status">Checking the plan…</p>}
+                {current && now && (
+                  <>
+                    {equipment && inventory == null && (
+                      <p className="planning-note">
+                        No {label} data supplied. Check what is installed before
+                        using these suggestions.
                       </p>
                     )}
-                    {then && !!lost.size && (
-                      <p className="loss">
-                        {lost.size} points lost coverage in B
-                      </p>
+                    {equipment && now.cells.length > 0 && (
+                      <div className="coverage-summary">
+                        <div>
+                          <span>
+                            {inventory == null
+                              ? "Assuming none installed"
+                              : history.length
+                                ? "Your draft"
+                                : "Saved plan"}
+                          </span>
+                          <b>
+                            {now.cells.length - now.outside} /{" "}
+                            {now.cells.length}
+                          </b>
+                        </div>
+                        {!!hints.length && (
+                          <div>
+                            <span>With all suggestions</span>
+                            <b>
+                              {now.cells.length - remaining} /{" "}
+                              {now.cells.length}
+                            </b>
+                          </div>
+                        )}
+                        <small>
+                          {ceiling
+                            ? "Ceiling samples within reach"
+                            : "Floor samples within " +
+                              now.limit +
+                              " m walking distance"}
+                        </small>
+                      </div>
                     )}
-                    {inventory != null && !!now.conflicts?.length && (
-                      <details className="method" open={!hints.length}>
+                    {mode === "ext" && !!hints.length && (
+                      <>
+                        <p>
+                          {(now.components ?? 0) > 1
+                            ? "The floor splits into " +
+                              now.components +
+                              " areas with no clear walk between them at 0.90 m width. Each needs separate access."
+                            : "These locations reach the most additional floor samples at each step."}
+                        </p>
+                        <details className="method">
+                          <summary>How were these spots chosen?</summary>
+                          <p>
+                            We tested {now.tested ?? "available"} locations near
+                            room and corridor edges on a {current.step} m grid.
+                            We skip door swings and points within 1 m of doors
+                            and exits.
+                          </p>
+                          <p>
+                            For each spot we find the shortest walks around
+                            obstacles. We choose the spot reaching the most new
+                            samples within {now.limit} m. Ties favor the
+                            shortest worst walk, then the shortest total walk.
+                            We repeat for the remaining gaps. These are
+                            estimates from a limited search.
+                          </p>
+                        </details>
+                      </>
+                    )}
+                    {ceiling && now.rooms && now.rooms.length > 0 && (
+                      <details className="method">
+                        <summary>Coverage by room</summary>
+                        {now.rooms.map((row) => {
+                          const after = now.projected?.rooms.find(
+                            (x) => x.id === row.id,
+                          );
+                          return (
+                            <p key={row.id}>
+                              <b>{room(plan, row.id)}</b> &middot; {row.heads}{" "}
+                              in place{" "}
+                              {after &&
+                                " + " +
+                                  (after.heads - row.heads) +
+                                  " suggested"}
+                              <br />
+                              {row.outside} uncovered samples{" "}
+                              {after &&
+                                " → " + after.outside + " with suggestions"}
+                            </p>
+                          );
+                        })}
+                        <p>
+                          We check a {current.step} m grid using a {s.radius} m
+                          radius, a {s.wall_limit} m edge limit and {s.area} m²
+                          per sprinkler. Walls block coverage. Existing heads
+                          stay fixed.
+                        </p>
+                      </details>
+                    )}
+                    {!!now.projected?.conflicts.length && (
+                      <details className="method" open>
                         <summary>
-                          Current spacing and coverage notes (
-                          {now.conflicts.length})
+                          Still needs attention after adding locations
                         </summary>
-                        {now.conflicts.map((c, i) => (
+                        {now.projected.conflicts.map((c, i) => (
                           <p key={i}>{c}</p>
                         ))}
                       </details>
                     )}
-                    {now.minimum != null && (
-                      <p>
-                        Count lower bound · {now.minimum} at {now.rating}A
-                      </p>
-                    )}
-                    {!!current.missing_spaces.length && (
-                      <p>
-                        Missing walking area ·{" "}
-                        {current.missing_spaces.join(", ")}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {!ceiling && (!equipment || !!inventory?.length) && (
-                  <p>
-                    {origin
-                      ? "Using your start on the nearest clear tile."
-                      : "Start is the farthest reachable floor tile on each plan."}{" "}
-                    {origin && (
-                      <button onClick={() => pick(null)}>
-                        Use automatic start
-                      </button>
-                    )}
-                  </p>
-                )}
-              </>
-            )}
-            <div className="plan-actions">
-              {equipment && (
-                <button
-                  onClick={() => {
-                    place(!placing);
-                    tell("");
-                  }}
-                >
-                  {placing ? "Cancel placement" : "Place manually"}
-                </button>
-              )}
-              {history.length > 0 && (
-                <button
-                  onClick={() => {
-                    set(history[history.length - 1]);
-                    remember(history.slice(0, -1));
-                    tell("");
-                    place(false);
-                  }}
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-            {!error && notice && <p role="status">{notice}</p>}
-            {(history.length > 0 || mode === "travel") && (
-              <button
-                className="apply-layout"
-                disabled={!current || busy || loading || !!error}
-                onClick={() => onSave(draft)}
-              >
-                Save as new revision
-              </button>
-            )}
-            <details className="plan-settings">
-              <summary>Adjust limits and equipment</summary>
-              <p>
-                Distances are in metres. Walking checks assume 0.90 m clear
-                width.
-              </p>
-              {mode === "travel" ? (
-                <>
-                  {num("travel", "Exit travel")}
-                  {num("dead", "Terminal corridor")}
-                  {current && (
-                    <p>
-                      Terminal corridor ·{" "}
-                      {current.dead === null
-                        ? "Needs clear corridor centerlines"
-                        : current.dead
-                            .slice(1)
-                            .reduce(
-                              (a, p, i) =>
-                                a +
-                                Math.hypot(
-                                  p[0] - current.dead![i][0],
-                                  p[1] - current.dead![i][1],
-                                ),
-                              0,
-                            )
-                            .toFixed(2) + " m"}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  {earlier && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={mirror}
-                        onChange={(e) => copy(e.target.checked)}
-                      />
-                      Use the current equipment in A too
-                    </label>
-                  )}
-                  {inventory?.map(([x, y], i) => (
-                    <button
-                      key={i}
-                      onClick={() =>
-                        edit({ [key]: inventory.filter((_, j) => i !== j) })
-                      }
-                    >
-                      Remove {ceiling ? "H" : "EXT"} {i + 1} · {x}, {y}
-                    </button>
-                  ))}
-                  <button onClick={() => edit({ [key]: null })}>
-                    Mark inventory unknown
-                  </button>
-                  <button onClick={() => edit({ [key]: [] })}>
-                    Set to zero
-                  </button>
-                  {key === "extinguishers" ? (
-                    <>
-                      {" "}
-                      <label>
-                        Travel reference
-                        <select
-                          value={s.preset}
-                          onChange={(e) =>
-                            edit({ preset: e.target.value as Study["preset"] })
-                          }
+                    {equipment && hints.length > 0 && (
+                      <section className="suggestions">
+                        <h3>
+                          {hints.length} suggested{" "}
+                          {hints.length === 1 ? "location" : "locations"}
+                        </h3>
+                        {remaining > 0 && (
+                          <p>
+                            {remaining} samples still out of reach. Check the
+                            layout or adjust the limits.
+                          </p>
+                        )}
+                        <button
+                          className="apply-layout"
+                          onClick={() => add(hints.map((h) => h.point))}
                         >
-                          <option value="custom">Custom</option>
-                          <option value="light">India · Class A light</option>
-                          <option value="moderate">
-                            India · Class A moderate
-                          </option>
-                          <option value="high">India · Class A high</option>
-                          <option value="us-a">US workplace · Class A</option>
-                        </select>
-                      </label>
-                      {s.preset === "custom" ? (
-                        num("distance", "Travel limit (m)")
-                      ) : s.preset === "us-a" ? (
-                        <a href="https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.157">
-                          OSHA 1910.157(d)(2) · 22.9 m
-                        </a>
-                      ) : (
-                        <a href="https://services.bis.gov.in/tmp/CED20221197_21082024_1.pdf">
-                          IS 2190:2024 · Table 1 and §7.2.2
-                        </a>
-                      )}
+                          {hints.length === 1
+                            ? "Try this location"
+                            : "Try all " + hints.length + " locations"}
+                        </button>
+                        <div className="placement-list">
+                          {hints.map((h, i) => (
+                            <button
+                              key={i}
+                              onClick={() => add([h.point])}
+                              aria-label={
+                                "Try location " +
+                                (i + 1) +
+                                " in " +
+                                room(plan, h.space)
+                              }
+                            >
+                              <b>+{i + 1}</b>
+                              <span>
+                                {room(plan, h.space)}
+                                <small>
+                                  {h.point.map((x) => x.toFixed(2)).join(", ")}{" "}
+                                  m · {h.gain}{" "}
+                                  {ceiling
+                                    ? "ceiling samples"
+                                    : "new floor samples"}
+                                </small>
+                                <small>
+                                  {h.areas &&
+                                    "Serves " +
+                                      h.areas
+                                        .map((id) => room(plan, id))
+                                        .join(" and ")}
+                                  {h.longest != null &&
+                                    " · Longest walk " +
+                                      h.longest.toFixed(2) +
+                                      " m"}
+                                </small>
+                              </span>
+                              <em>Try</em>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                    {equipment && hints.length === 0 && (
+                      <strong className="inventory-state">
+                        {!now.cells.length
+                          ? "No areas selected"
+                          : now.outside
+                            ? "Some samples remain out of reach. Adjust the layout or check the limits."
+                            : now.conflicts?.length
+                              ? "Coverage reached. Check spacing below."
+                              : "All sampled points covered"}
+                      </strong>
+                    )}
+                    {(!equipment ||
+                      (inventory != null &&
+                        (!ceiling ||
+                          earlier ||
+                          !!now.conflicts?.length ||
+                          !!current.missing_spaces.length))) && (
+                      <div className="study-readout" aria-live="polite">
+                        {prior && baseline && (
+                          <p>A · {routeText(prior, baseline, layer)}</p>
+                        )}
+                        {(!ceiling || earlier) && (
+                          <strong>
+                            {earlier ? "B · " : ""}
+                            {routeText(current, draft, layer)}
+                          </strong>
+                        )}
+                        {!ceiling && (
+                          <p>
+                            {now.missing} unreachable floor points ·{" "}
+                            {now.outside - (now.missing ?? 0)} beyond{" "}
+                            {now.limit} m
+                          </p>
+                        )}
+                        {then && !!lost.size && (
+                          <p className="loss">
+                            {lost.size} points lost coverage in B
+                          </p>
+                        )}
+                        {inventory != null && !!now.conflicts?.length && (
+                          <details className="method" open={!hints.length}>
+                            <summary>
+                              Current spacing and coverage notes (
+                              {now.conflicts.length})
+                            </summary>
+                            {now.conflicts.map((c, i) => (
+                              <p key={i}>{c}</p>
+                            ))}
+                          </details>
+                        )}
+                        {now.minimum != null && (
+                          <p>
+                            Count lower bound · {now.minimum} at {now.rating}A
+                          </p>
+                        )}
+                        {!!current.missing_spaces.length && (
+                          <p>
+                            Missing walking area ·{" "}
+                            {current.missing_spaces.join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {!ceiling && (!equipment || !!inventory?.length) && (
                       <p>
-                        Mark access points on the walking side. Verify hazard,
-                        actual mounting, ratings and individual service areas
-                        separately.
+                        {origin
+                          ? "Using your start on the nearest clear tile."
+                          : "Start is the farthest reachable floor tile on each plan."}{" "}
+                        {origin && (
+                          <button onClick={() => pick(null)}>
+                            Use automatic start
+                          </button>
+                        )}
                       </p>
+                    )}
+                  </>
+                )}
+                <div className="plan-actions">
+                  {equipment && (
+                    <button
+                      onClick={() => {
+                        place(!placing);
+                        tell("");
+                      }}
+                    >
+                      {placing ? "Cancel placement" : "Place manually"}
+                    </button>
+                  )}
+                  {history.length > 0 && (
+                    <button
+                      onClick={() => {
+                        set(history[history.length - 1]);
+                        remember(history.slice(0, -1));
+                        tell("");
+                        place(false);
+                      }}
+                    >
+                      Undo
+                    </button>
+                  )}
+                </div>
+                {!error && notice && <p role="status">{notice}</p>}
+                {(history.length > 0 || mode === "travel") && (
+                  <button
+                    className="apply-layout"
+                    disabled={!current || busy || loading || !!error}
+                    onClick={() => onSave(draft)}
+                  >
+                    Save as new revision
+                  </button>
+                )}
+                <details className="plan-settings">
+                  <summary>Adjust limits and equipment</summary>
+                  <p>
+                    Distances are in metres. Walking checks assume 0.90 m clear
+                    width.
+                  </p>
+                  {mode === "travel" ? (
+                    <>
+                      {num("travel", "Exit travel")}
+                      {num("dead", "Terminal corridor")}
+                      {current && (
+                        <p>
+                          Terminal corridor ·{" "}
+                          {current.dead === null
+                            ? "Needs clear corridor centerlines"
+                            : current.dead
+                                .slice(1)
+                                .reduce(
+                                  (a, p, i) =>
+                                    a +
+                                    Math.hypot(
+                                      p[0] - current.dead![i][0],
+                                      p[1] - current.dead![i][1],
+                                    ),
+                                  0,
+                                )
+                                .toFixed(2) + " m"}
+                        </p>
+                      )}
                     </>
                   ) : (
                     <>
-                      {num("radius", "Study radius (m)")}
-                      {num("area", "Area per head (m²)")}
-                      {num("minimum", "Minimum spacing (m)")}
-                      {num("span", "Neighbor link limit (m)")}
-                      {num("offset", "Wall inset (m)")}
-                      {num("wall_limit", "Perimeter reach (m)")}
-                      <p>
-                        Ceiling line-of-sight estimate. No hydraulic or code
-                        determination. Choose the spaces to check.
-                      </p>
-                      {plan.elements
-                        .filter((e) => ["room", "corridor"].includes(e.type))
-                        .map((e) => (
-                          <label key={e.id}>
-                            <input
-                              type="checkbox"
-                              checked={!s.exclude.includes(e.id)}
-                              onChange={(ev) =>
+                      {earlier && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={mirror}
+                            onChange={(e) => copy(e.target.checked)}
+                          />
+                          Use the current equipment in A too
+                        </label>
+                      )}
+                      {inventory?.map(([x, y], i) => (
+                        <button
+                          key={i}
+                          onClick={() =>
+                            edit({ [key]: inventory.filter((_, j) => i !== j) })
+                          }
+                        >
+                          Remove {ceiling ? "H" : "EXT"} {i + 1} · {x}, {y}
+                        </button>
+                      ))}
+                      <button onClick={() => edit({ [key]: null })}>
+                        Mark inventory unknown
+                      </button>
+                      <button onClick={() => edit({ [key]: [] })}>
+                        Set to zero
+                      </button>
+                      {key === "extinguishers" ? (
+                        <>
+                          {" "}
+                          <label>
+                            Travel reference
+                            <select
+                              value={s.preset}
+                              onChange={(e) =>
                                 edit({
-                                  exclude: !ev.target.checked
-                                    ? [...s.exclude, e.id]
-                                    : s.exclude.filter((id) => id !== e.id),
+                                  preset: e.target.value as Study["preset"],
                                 })
                               }
-                            />
-                            Include {room(plan, e.id)}
+                            >
+                              <option value="custom">Custom</option>
+                              <option value="light">
+                                India · Class A light
+                              </option>
+                              <option value="moderate">
+                                India · Class A moderate
+                              </option>
+                              <option value="high">India · Class A high</option>
+                              <option value="us-a">
+                                US workplace · Class A
+                              </option>
+                            </select>
                           </label>
-                        ))}
+                          {s.preset === "custom" ? (
+                            num("distance", "Travel limit (m)")
+                          ) : s.preset === "us-a" ? (
+                            <a href="https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.157">
+                              OSHA 1910.157(d)(2) · 22.9 m
+                            </a>
+                          ) : (
+                            <a href="https://services.bis.gov.in/tmp/CED20221197_21082024_1.pdf">
+                              IS 2190:2024 · Table 1 and §7.2.2
+                            </a>
+                          )}
+                          <p>
+                            Mark access points on the walking side. Verify
+                            hazard, actual mounting, ratings and individual
+                            service areas separately.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          {num("radius", "Study radius (m)")}
+                          {num("area", "Area per head (m²)")}
+                          {num("minimum", "Minimum spacing (m)")}
+                          {num("span", "Neighbor link limit (m)")}
+                          {num("offset", "Wall inset (m)")}
+                          {num("wall_limit", "Perimeter reach (m)")}
+                          <p>
+                            Ceiling line-of-sight estimate. No hydraulic or code
+                            determination. Choose the spaces to check.
+                          </p>
+                          {plan.elements
+                            .filter((e) =>
+                              ["room", "corridor"].includes(e.type),
+                            )
+                            .map((e) => (
+                              <label key={e.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={!s.exclude.includes(e.id)}
+                                  onChange={(ev) =>
+                                    edit({
+                                      exclude: !ev.target.checked
+                                        ? [...s.exclude, e.id]
+                                        : s.exclude.filter((id) => id !== e.id),
+                                    })
+                                  }
+                                />
+                                Include {room(plan, e.id)}
+                              </label>
+                            ))}
+                        </>
+                      )}
                     </>
                   )}
-                </>
-              )}
-            </details>
-            <p className="review-note">
-              Planning estimate only. Confirm locations, hazards and system
-              design with a fire protection engineer.
-            </p>
+                </details>
+                <p className="review-note">
+                  Planning estimate only. Confirm locations, hazards and system
+                  design with a fire protection engineer.
+                </p>
+              </>
+            )}
           </section>,
           side,
         )}
