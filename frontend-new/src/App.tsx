@@ -25,6 +25,7 @@ import {
 } from "./api";
 import StudyPanel, { type Mode } from "./StudyPanel";
 import "./review-guide.css";
+import "./review-stage.css";
 
 import { PlanDetails, defaults } from "./PlanDetails";
 import SprinklerCanvas from "./SprinklerCanvas";
@@ -81,6 +82,11 @@ export default function App() {
   const [planView, chooseView] = useState<Mode>("faults");
   const [guidance, setGuidance] = useState<HTMLDivElement | null>(null);
   const [focus, highlight] = useState("");
+  function goToReviewPart(id: "review-viewport" | "review-results") {
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
   const [prefs, setPrefs] = useState(defaults);
   const generation = useRef(0);
   const proposalRequest = useRef<AbortController | null>(null);
@@ -1921,130 +1927,144 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                {layout && (
-                  <div className="review-workflow">
-                    <p>
-                      <b>Start with the plan.</b> Choose a review tool, then
-                      read its results beside the 3D view.
-                    </p>
-                    <button
-                      type="button"
-                      className="quiet-button"
-                      onClick={() =>
-                        document.getElementById("plan-inputs-title")?.focus()
-                      }
-                    >
-                      Jump to plan inputs ↓
-                    </button>
-                  </div>
-                )}
-                <div className="workspace-grid">
+                <div className="workspace-grid review-stage-layout">
                   <section
-                    className="plan-panel"
-                    aria-label="Plan drawing and review controls"
+                    className="plan-panel review-stage"
+                    id="review-viewport"
+                    tabIndex={-1}
+                    aria-label="3D plan drawing"
                   >
-                    <div className="review-controls">
-                      <fieldset className="review-mode">
-                        <legend>Review type</legend>
-                        <div className="mode-switch">
-                          <button
-                            type="button"
-                            className={mode === "single" ? "chosen" : ""}
-                            aria-pressed={mode === "single"}
-                            disabled={busy}
-                            onClick={() => changeMode("single")}
-                          >
-                            Single plan
-                          </button>
-                          <button
-                            type="button"
-                            className={mode === "compare" ? "chosen" : ""}
-                            aria-pressed={mode === "compare"}
-                            disabled={busy}
-                            onClick={() => changeMode("compare")}
-                          >
-                            A / B revision
-                          </button>
+                    {layout && (
+                      <div className="review-stage-head">
+                        <div>
+                          <span className="review-kicker">Workspace</span>
+                          <h2>3D plan</h2>
                         </div>
-                      </fieldset>
-                      <div className="version-selectors">
-                        {mode === "compare" ? (
-                          <>
-                            <label>
-                              Earlier plan A
-                              <select
-                                disabled={busy}
-                                value={selectedAId}
-                                onChange={(event) => {
-                                  clearReview();
-                                  setSelectedAId(event.target.value);
-                                  setAssessment(null);
-                                  setComparison(null);
-                                }}
-                              >
-                                {savedAOptions.map((item) => (
-                                  <option
-                                    key={item.layout_version_id}
-                                    value={item.layout_version_id}
-                                  >
-                                    {new Date(item.created_at).toLocaleString()}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <label>
-                              Current plan B
-                              <select
-                                disabled={busy}
-                                value={selectedBId}
-                                onChange={(event) => {
-                                  clearReview();
-                                  setSelectedBId(event.target.value);
-                                  const item = savedLayouts.find(
-                                    (saved) =>
-                                      saved.layout_version_id ===
-                                      event.target.value,
-                                  );
-                                  setLayout(item?.layout ?? null);
-                                  setAssessment(null);
-                                  setComparison(null);
-                                }}
-                              >
-                                {savedBOptions.map((item) => (
-                                  <option
-                                    key={item.layout_version_id}
-                                    value={item.layout_version_id}
-                                  >
-                                    {new Date(item.created_at).toLocaleString()}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          </>
-                        ) : (
-                          <label>
-                            Plan version
-                            <select
-                              disabled={busy}
-                              value={selectedSingleId}
-                              onChange={(event) =>
-                                void showSavedVersion(event.target.value)
-                              }
-                            >
-                              {savedLayouts.map((item) => (
-                                <option
-                                  key={item.layout_version_id}
-                                  value={item.layout_version_id}
-                                >
-                                  Plan {item.version_label} ·{" "}
-                                  {new Date(item.created_at).toLocaleString()}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
+                        <button
+                          type="button"
+                          className="quiet-button"
+                          onClick={() => goToReviewPart("review-results")}
+                        >
+                          {planView === "faults" ? "Results" : "Tool results"} ↓
+                        </button>
                       </div>
-                    </div>
+                    )}
+                    <details className="review-version-picker">
+                      <summary>
+                        <span>Plan versions</span>
+                        <small>
+                          {mode === "compare"
+                            ? "A / B comparison"
+                            : "Single plan"}
+                        </small>
+                      </summary>
+                      <div className="review-controls">
+                        <fieldset className="review-mode">
+                          <legend>Review type</legend>
+                          <div className="mode-switch">
+                            <button
+                              type="button"
+                              className={mode === "single" ? "chosen" : ""}
+                              aria-pressed={mode === "single"}
+                              disabled={busy}
+                              onClick={() => changeMode("single")}
+                            >
+                              Single plan
+                            </button>
+                            <button
+                              type="button"
+                              className={mode === "compare" ? "chosen" : ""}
+                              aria-pressed={mode === "compare"}
+                              disabled={busy}
+                              onClick={() => changeMode("compare")}
+                            >
+                              A / B revision
+                            </button>
+                          </div>
+                        </fieldset>
+                        <div className="version-selectors">
+                          {mode === "compare" ? (
+                            <>
+                              <label>
+                                Earlier plan A
+                                <select
+                                  disabled={busy}
+                                  value={selectedAId}
+                                  onChange={(event) => {
+                                    clearReview();
+                                    setSelectedAId(event.target.value);
+                                    setAssessment(null);
+                                    setComparison(null);
+                                  }}
+                                >
+                                  {savedAOptions.map((item) => (
+                                    <option
+                                      key={item.layout_version_id}
+                                      value={item.layout_version_id}
+                                    >
+                                      {new Date(
+                                        item.created_at,
+                                      ).toLocaleString()}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label>
+                                Current plan B
+                                <select
+                                  disabled={busy}
+                                  value={selectedBId}
+                                  onChange={(event) => {
+                                    clearReview();
+                                    setSelectedBId(event.target.value);
+                                    const item = savedLayouts.find(
+                                      (saved) =>
+                                        saved.layout_version_id ===
+                                        event.target.value,
+                                    );
+                                    setLayout(item?.layout ?? null);
+                                    setAssessment(null);
+                                    setComparison(null);
+                                  }}
+                                >
+                                  {savedBOptions.map((item) => (
+                                    <option
+                                      key={item.layout_version_id}
+                                      value={item.layout_version_id}
+                                    >
+                                      {new Date(
+                                        item.created_at,
+                                      ).toLocaleString()}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </>
+                          ) : (
+                            <label>
+                              Plan version
+                              <select
+                                disabled={busy}
+                                value={selectedSingleId}
+                                onChange={(event) =>
+                                  void showSavedVersion(event.target.value)
+                                }
+                              >
+                                {savedLayouts.map((item) => (
+                                  <option
+                                    key={item.layout_version_id}
+                                    value={item.layout_version_id}
+                                  >
+                                    Plan {item.version_label} ·{" "}
+                                    {new Date(item.created_at).toLocaleString()}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    </details>
                     <div className="plan-canvas">
                       {layout ? (
                         <StudyPanel
@@ -2138,9 +2158,33 @@ export default function App() {
                     )}
                   </section>
                   <aside
-                    className="findings-panel"
+                    className="findings-panel review-results"
+                    id="review-results"
+                    tabIndex={-1}
                     aria-label="Review findings and changes"
                   >
+                    <div className="review-results-nav">
+                      <button
+                        type="button"
+                        className="quiet-button"
+                        onClick={() => goToReviewPart("review-viewport")}
+                      >
+                        ↑ Back to the 3D plan
+                      </button>
+                      {layout && (
+                        <button
+                          type="button"
+                          className="quiet-button"
+                          onClick={() =>
+                            document
+                              .getElementById("plan-inputs-title")
+                              ?.focus()
+                          }
+                        >
+                          Plan inputs ↓
+                        </button>
+                      )}
+                    </div>
                     <div ref={setGuidance} className="guidance-slot" />
                     <div className="findings-summary">
                       <span className="review-kicker">Saved plan results</span>
@@ -2170,7 +2214,10 @@ export default function App() {
                       {layout && (
                         <button
                           className="exit-source"
-                          onClick={() => chooseView("travel")}
+                          onClick={() => {
+                            chooseView("travel");
+                            goToReviewPart("review-viewport");
+                          }}
                         >
                           How were exits identified?
                         </button>
@@ -2263,15 +2310,16 @@ export default function App() {
                                     ) ? (
                                       <button
                                         className="sr-link"
-                                        onClick={() =>
+                                        onClick={() => {
                                           chooseView(
                                             finding.rule_id === "EXT"
                                               ? "ext"
                                               : finding.rule_id === "HEADS"
                                                 ? "sprinkler"
                                                 : "travel",
-                                          )
-                                        }
+                                          );
+                                          goToReviewPart("review-viewport");
+                                        }}
                                       >
                                         Show{" "}
                                         {finding.rule_id === "EXT"
@@ -2283,13 +2331,14 @@ export default function App() {
                                     ) : (
                                       <button
                                         className="sr-link"
-                                        onClick={() =>
+                                        onClick={() => {
                                           highlight(
                                             focus === finding.finding_key
                                               ? ""
                                               : finding.finding_key,
-                                          )
-                                        }
+                                          );
+                                          goToReviewPart("review-viewport");
+                                        }}
                                       >
                                         {focus === finding.finding_key
                                           ? "Show all"
@@ -2361,10 +2410,14 @@ export default function App() {
                                     <summary>
                                       Passed checks ({subset.length})
                                     </summary>
-                                    {cards}
+                                    <div className="review-card-grid">
+                                      {cards}
+                                    </div>
                                   </details>
                                 ) : (
-                                  <div key={group}>{cards}</div>
+                                  <div className="review-card-grid" key={group}>
+                                    {cards}
+                                  </div>
                                 );
                               })}
                             </>
@@ -2468,13 +2521,14 @@ export default function App() {
                                     <p>{change.reason}</p>
                                     <button
                                       className="sr-link"
-                                      onClick={() =>
+                                      onClick={() => {
                                         highlight(
                                           change.after_element_id ??
                                             change.before_element_id ??
                                             "",
-                                        )
-                                      }
+                                        );
+                                        goToReviewPart("review-viewport");
+                                      }}
                                     >
                                       Locate change
                                     </button>
