@@ -24,6 +24,7 @@ import {
   type StoredLayout,
 } from "./api";
 import StudyPanel, { type Mode } from "./StudyPanel";
+import "./review-guide.css";
 
 import { PlanDetails, defaults } from "./PlanDetails";
 import SprinklerCanvas from "./SprinklerCanvas";
@@ -1920,6 +1921,23 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                {layout && (
+                  <div className="review-workflow">
+                    <p>
+                      <b>Start with the plan.</b> Choose a review tool, then
+                      read its results beside the 3D view.
+                    </p>
+                    <button
+                      type="button"
+                      className="quiet-button"
+                      onClick={() =>
+                        document.getElementById("plan-inputs-title")?.focus()
+                      }
+                    >
+                      Jump to plan inputs ↓
+                    </button>
+                  </div>
+                )}
                 <div className="workspace-grid">
                   <section
                     className="plan-panel"
@@ -2125,6 +2143,7 @@ export default function App() {
                   >
                     <div ref={setGuidance} className="guidance-slot" />
                     <div className="findings-summary">
+                      <span className="review-kicker">Saved plan results</span>
                       <h2>
                         {findings.length || assessment
                           ? headingStatus
@@ -2642,30 +2661,49 @@ export default function App() {
                   </button>
                 )}
                 {layout && (
-                  <PlanDetails
-                    key={layout.layout_version_id}
-                    plan={layout}
-                    onSave={saveDetails}
-                    prefs={prefs}
-                    set={setPrefs}
-                    busy={busy}
-                  />
-                )}
-                {layout && (
-                  <div className="sr-options">
-                    <button
-                      onClick={() => saveJSON("SafeRev-plan.json", layout)}
-                    >
-                      Download reusable plan
-                    </button>
-                    <button onClick={() => downloadReport(true)}>
-                      Download review evidence
-                    </button>
-                    <span>
-                      Save a copy before leaving this demo. Server storage can
-                      reset.
-                    </span>
-                  </div>
+                  <section
+                    className="review-inputs"
+                    aria-labelledby="plan-inputs-title"
+                  >
+                    <header>
+                      <span className="review-kicker">Optional setup</span>
+                      <h2 id="plan-inputs-title" tabIndex={-1}>
+                        Plan inputs and repair settings
+                      </h2>
+                      <p>
+                        Use these when the imported plan is missing information,
+                        or when you want to constrain a repair.
+                      </p>
+                    </header>
+                    <PlanDetails
+                      key={layout.layout_version_id}
+                      plan={layout}
+                      onSave={saveDetails}
+                      prefs={prefs}
+                      set={setPrefs}
+                      busy={busy}
+                    />
+                    <details className="sr-settings review-downloads">
+                      <summary>
+                        <span>Export a copy</span>
+                        <small>Plan and review evidence</small>
+                      </summary>
+                      <p className="details-intro">
+                        The plan file can be uploaded again. The evidence report
+                        records what SafeRev checked. Demo storage can reset.
+                      </p>
+                      <div className="sr-options">
+                        <button
+                          onClick={() => saveJSON("SafeRev-plan.json", layout)}
+                        >
+                          Download reusable plan
+                        </button>
+                        <button onClick={() => downloadReport(true)}>
+                          Download review evidence
+                        </button>
+                      </div>
+                    </details>
+                  </section>
                 )}
                 {agnesPanel}
               </section>
@@ -2736,6 +2774,12 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+                  <p className="upload-format-guide">
+                    <b>{sourceMode === "json" ? "SafeRev JSON" : "CAD DXF"}:</b>{" "}
+                    {sourceMode === "json"
+                      ? "Use a plan exported from SafeRev or a JSON file that follows its layout schema. Other JSON files won’t work."
+                      : "Upload a CAD floor drawing, then match its layers to walls, doors and other plan elements. Check the drawing scale before you review it."}
+                  </p>
                   {sourceMode === "json" ? (
                     <>
                       <div className="upload-area">
@@ -2794,10 +2838,6 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      <p className="drawer-help">
-                        Inspect layers, map each supported layer to a plan type,
-                        then confirm drawing units before import.
-                      </p>
                       <div className="upload-area">
                         {mode === "single" ? (
                           <label className="file-control">

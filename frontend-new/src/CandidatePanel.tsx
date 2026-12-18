@@ -116,7 +116,19 @@ export function CandidatePanel({
             : `REPAIR REVIEW${agnesResult.model ? " · " + agnesResult.model : ""}`}{" "}
           · SEPARATE COPY
         </small>
-        <div className="sr-options">
+        <p className="candidate-copy-label">
+          Compare the saved plan with the proposed copy. Check what changed
+          before applying a repair. Applying it saves a new revision.
+        </p>
+        <div
+          className="sr-options"
+          role={agnesResult.alternatives?.length ? "group" : undefined}
+          aria-label={
+            agnesResult.alternatives?.length
+              ? "Checked repair options"
+              : undefined
+          }
+        >
           {agnesResult.alternatives?.map((c, i) => (
             <button
               key={c.verification_id}
@@ -175,7 +187,7 @@ export function CandidatePanel({
             <small>{agnesBeforeFindings.length} findings</small>
           </div>
           <div>
-            <b>After verification</b>
+            <b>After checking the proposal</b>
             <span>
               {
                 agnesAfterFindings.filter((item) => item.status === "FAIL")

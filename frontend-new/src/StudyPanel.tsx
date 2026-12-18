@@ -87,6 +87,29 @@ const names = {
   sprinkler: "Sprinklers",
 };
 export type Mode = keyof typeof names;
+const modeHelp: Record<Mode, string> = {
+  faults: "Review flagged issues and check proposed repairs.",
+  travel: "Trace walking paths or test blocked exits, door swings and signs.",
+  ext: "Check walking access to extinguishers and try new locations.",
+  sprinkler: "See estimated ceiling coverage and try new head locations.",
+};
+const modeShort: Record<Mode, string> = {
+  faults: "Find and fix issues",
+  travel: "Paths, doors and signs",
+  ext: "Walking access",
+  sprinkler: "Ceiling coverage",
+};
+const limitHelp = {
+  distance: "Maximum walking distance to an extinguisher in this study.",
+  travel: "Maximum walking distance to a marked exit in this study.",
+  dead: "Maximum length used to flag a dead-end corridor.",
+  area: "Maximum ceiling area assigned to one sprinkler in this estimate.",
+  radius: "Maximum reach from a head to a sampled ceiling point.",
+  minimum: "Closest two sprinkler heads can be in this estimate.",
+  span: "Farthest apart neighboring heads can be before they count as separate groups.",
+  offset: "Minimum distance from a sprinkler head to a wall.",
+  wall_limit: "Farthest a point along the wall can be from a sprinkler head.",
+} as const;
 type Props = {
   mode: Mode;
   choose: (mode: Mode) => void;
@@ -308,8 +331,8 @@ export default function StudyPanel({
     label: string,
   ) {
     return (
-      <label>
-        {label}
+      <label className="review-limit">
+        <span>{label}</span>
         <input
           type="number"
           min={key === "offset" ? 0 : 0.01}
@@ -317,6 +340,7 @@ export default function StudyPanel({
           value={s[key]}
           onChange={(e) => edit({ [key]: +e.target.value })}
         />
+        <small>{limitHelp[key]}</small>
       </label>
     );
   }
@@ -337,25 +361,35 @@ export default function StudyPanel({
           ).length;
   return (
     <div className="plan-review">
+      <div className="review-tool-heading">
+        <span className="review-kicker">Review tools</span>
+        <p>{modeHelp[mode]}</p>
+      </div>
       <div className="plan-modes" role="group" aria-label="Plan views">
         {(Object.keys(names) as Mode[]).map((k) => (
           <button key={k} aria-pressed={mode === k} onClick={() => select(k)}>
-            {names[k]}
-            {!!count(k) && (
-              <b>
-                {k === "faults" ? "" : "+"}
-                {count(k)}
-              </b>
-            )}
+            <span className="review-tool-name">
+              {names[k]}
+              {!!count(k) && (
+                <b>
+                  {k === "faults" ? "" : "+"}
+                  {count(k)}
+                </b>
+              )}
+            </span>
+            <small>{modeShort[k]}</small>
           </button>
         ))}
       </div>
       {checks.bar}
       {checks.active ? (
-        <div className="plan-tip">{checks.hint}</div>
+        <div className="plan-tip">
+          <b>On the plan</b> {checks.hint}
+        </div>
       ) : (
         !faults && (
           <div className="plan-tip">
+            <b>On the plan</b>{" "}
             {placing
               ? "Click the " +
                 (ceiling ? "roof" : "floor") +
@@ -428,6 +462,7 @@ export default function StudyPanel({
               checks.panel
             ) : (
               <>
+                <span className="review-kicker">Results & controls</span>
                 <h2>{names[mode]}</h2>
                 <p>
                   {mode === "travel"
@@ -773,20 +808,24 @@ export default function StudyPanel({
                   </button>
                 )}
                 <details className="plan-settings">
-                  <summary>Adjust limits and equipment</summary>
+                  <summary>
+                    {mode === "travel"
+                      ? "Route assumptions"
+                      : "Equipment settings and limits"}
+                  </summary>
                   <p>
                     Distances are in metres. Walking checks assume 0.90 m clear
                     width.
                   </p>
                   {mode === "travel" ? (
                     <>
-                      {num("travel", "Exit travel")}
-                      {num("dead", "Terminal corridor")}
+                      {num("travel", "Walking distance limit (m)")}
+                      {num("dead", "Dead-end corridor limit (m)")}
                       {current && (
                         <p>
-                          Terminal corridor ·{" "}
+                          Longest dead-end corridor found ·{" "}
                           {current.dead === null
-                            ? "Needs clear corridor centerlines"
+                            ? "Add corridor centerlines to measure this"
                             : current.dead
                                 .slice(1)
                                 .reduce(
@@ -825,10 +864,10 @@ export default function StudyPanel({
                         </button>
                       ))}
                       <button onClick={() => edit({ [key]: null })}>
-                        Mark inventory unknown
+                        Mark equipment count unknown
                       </button>
                       <button onClick={() => edit({ [key]: [] })}>
-                        Set to zero
+                        Record no equipment
                       </button>
                       {key === "extinguishers" ? (
                         <>
@@ -878,9 +917,9 @@ export default function StudyPanel({
                           {num("radius", "Study radius (m)")}
                           {num("area", "Area per head (m²)")}
                           {num("minimum", "Minimum spacing (m)")}
-                          {num("span", "Neighbor link limit (m)")}
-                          {num("offset", "Wall inset (m)")}
-                          {num("wall_limit", "Perimeter reach (m)")}
+                          {num("span", "Maximum spacing (m)")}
+                          {num("offset", "Minimum distance from wall (m)")}
+                          {num("wall_limit", "Coverage distance at walls (m)")}
                           <p>
                             Ceiling line-of-sight estimate. No hydraulic or code
                             determination. Choose the spaces to check.

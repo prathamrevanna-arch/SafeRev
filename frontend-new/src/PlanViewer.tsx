@@ -277,6 +277,7 @@ export default function PlanViewer({
           <select
             className="camera-select"
             aria-label="Camera controls for"
+            title="Choose which plan the toolbar moves"
             value={active}
             onChange={(e) => activate(e.target.value as "A" | "B")}
           >
@@ -285,6 +286,7 @@ export default function PlanViewer({
           </select>
         )}
         <button
+          title="Reset and fit the plan in the 3D view"
           onClick={() =>
             change({
               ...initial,
@@ -296,6 +298,7 @@ export default function PlanViewer({
           Fit 3D
         </button>
         <button
+          title="Look straight down at the floor plan"
           onClick={() => change({ az: 0, elevation: 1.5707, x: 0, y: 0 })}
         >
           Top
@@ -315,12 +318,26 @@ export default function PlanViewer({
           +
         </button>
         {earlier && (
-          <button onClick={() => toggle(!overlay)}>
+          <button
+            title={
+              overlay
+                ? "Show the two plans side by side"
+                : "Draw both plan versions over one another"
+            }
+            onClick={() => toggle(!overlay)}
+          >
             {overlay ? "Split" : "Overlay"}
           </button>
         )}
         {!roof && (
-          <button onClick={() => change({ solid: !selectedView.solid })}>
+          <button
+            title={
+              selectedView.solid
+                ? "Lower the displayed walls to see the rooms"
+                : "Show walls at their displayed height"
+            }
+            onClick={() => change({ solid: !selectedView.solid })}
+          >
             {selectedView.solid ? "Cutaway" : "Full walls"}
           </button>
         )}
@@ -331,7 +348,7 @@ export default function PlanViewer({
           Labels
         </button>
         <details>
-          <summary>Dimensions</summary>
+          <summary>Display dimensions</summary>
           <div>
             <label>
               {roof ? "Roof height" : "Wall height"}{" "}
