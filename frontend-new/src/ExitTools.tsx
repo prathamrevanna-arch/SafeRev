@@ -15,6 +15,13 @@ const tools = {
   signs: "Exit signs",
 };
 type Tool = keyof typeof tools;
+const toolHelp: Record<Tool, string> = {
+  walk: "Trace a path to a marked exit.",
+  block: "See what changes if an exit or floor area is blocked.",
+  doors:
+    "See where a 90° door swing overlaps an obstacle or narrows a corridor.",
+  signs: "Find locations that cannot see an exit and preview sign positions.",
+};
 type Counts = Record<"open" | "lost" | "zone" | "prior", number>;
 type Door = {
   id: string;
@@ -205,16 +212,20 @@ export function useExitTools(
           ? "Red tiles have no direct view of a marked exit."
           : "Green arrows are proposed signs. Dashed lines point to the next marker.";
   const bar = active && (
-    <nav aria-label="Exit checks" className="exit-tools">
-      {(Object.keys(tools) as Tool[]).map((k) => (
-        <button key={k} onClick={() => choose(k)} aria-pressed={tool === k}>
-          {tools[k]}
-        </button>
-      ))}
-    </nav>
+    <div className="exit-tool-strip">
+      <nav aria-label="Exit checks" className="exit-tools">
+        {(Object.keys(tools) as Tool[]).map((k) => (
+          <button key={k} onClick={() => choose(k)} aria-pressed={tool === k}>
+            {tools[k]}
+          </button>
+        ))}
+      </nav>
+      <p>{toolHelp[tool]}</p>
+    </div>
   );
   const panel = (
     <div className="exit-check">
+      <span className="review-kicker">Exit route study</span>
       <h2>
         {tool === "block"
           ? "What if a route is blocked?"
@@ -275,15 +286,15 @@ export function useExitTools(
       )}
       {tool === "doors" && (
         <p>
-          Check a full 90° swing against objects, adjacent doors, corridor space
-          and extinguisher points.
+          Preview how far a fully open door reaches and what it could overlap.
+          The check uses a 90° swing; it is not a code compliance decision.
         </p>
       )}
       {tool === "doors" && (
         <>
           {" "}
           <label>
-            Flag inward swings at{" "}
+            Flag inward swings at this occupancy (people){" "}
             <input
               aria-label="Occupancy threshold"
               type="number"
@@ -430,14 +441,16 @@ export function useExitTools(
                 <p>Use a two-point door line to model this swing.</p>
               ) : (
                 <>
-                  <p>
-                    Use the numbered ends on the plan. Left and right are
-                    measured looking from the hinge toward the other end.
+                  <p className="door-read-guide">
+                    The hinge is the fixed pivot. Match its number to the gold
+                    markers on the plan. To choose the swing side, look from the
+                    hinge toward the other end of the closed door.
                   </p>
                   <label>
-                    Hinge end
+                    Fixed end of the door (hinge)
                     <select
                       aria-label="Preview hinge"
+                      aria-describedby="preview-hinge-help"
                       value={door.properties.hinge ?? ""}
                       onChange={(e) =>
                         edit({
@@ -446,14 +459,20 @@ export function useExitTools(
                       }
                     >
                       <option value="">Unknown</option>
-                      <option value="start">1</option>
-                      <option value="end">2</option>
+                      <option value="start">End 1</option>
+                      <option value="end">End 2</option>
                     </select>
                   </label>
+                  <small id="preview-hinge-help" className="review-field-hint">
+                    End 1 is the first point of the imported door line; End 2 is
+                    the last. Leave it unknown if you can’t confirm the fixed
+                    end.
+                  </small>
                   <label>
-                    Swing side
+                    Side the door opens toward
                     <select
                       aria-label="Preview swing"
+                      aria-describedby="preview-swing-help"
                       value={door.properties.swing_side ?? ""}
                       onChange={(e) =>
                         edit({
@@ -467,6 +486,10 @@ export function useExitTools(
                       <option value="right">Right</option>
                     </select>
                   </label>
+                  <small id="preview-swing-help" className="review-field-hint">
+                    The shaded arc is the space the door sweeps through as it
+                    opens. Preview changes do not replace the saved plan.
+                  </small>
                 </>
               )}
               {!!selected.hits.length && (

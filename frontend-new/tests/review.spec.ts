@@ -383,3 +383,50 @@ test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
   await btn(/^D2/).click();
   await expect(page.getByLabel("Preview swing")).toHaveValue("left");
 });
+
+test("mobile review explains door settings and keeps them out of the default view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const button = (name: RegExp) => page.getByRole("button", { name }).first();
+  await page.goto("/");
+  await button(/Choose or create a project/).click();
+  await button(/Create a new project/).click();
+  await button(/Create and continue/).click();
+  await button(/Add a plan/).click();
+  await button(/A \/ B revision/).click();
+  await button(/Create sample project/).click();
+  await expect(page.getByRole("group", { name: "Plan views" })).toBeVisible();
+  await expect(page.getByText("Paths, doors and signs")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Plan inputs and repair settings" }),
+  ).toBeVisible();
+  const inputs = page.getByRole("region", {
+    name: "Plan inputs and repair settings",
+  });
+  const hinge = inputs.getByLabel(/Fixed end of the door/);
+  await expect(hinge).toBeHidden();
+  await button(/Jump to plan inputs/).click();
+  await expect(inputs.getByRole("heading")).toBeFocused();
+  await inputs.getByText("Plan details", { exact: true }).click();
+  await inputs.getByText("Doors and connections", { exact: true }).click();
+  await expect(hinge).toBeVisible();
+  await expect(hinge.locator("option")).toHaveText([
+    "Unknown",
+    "End 1 · first point",
+    "End 2 · last point",
+  ]);
+  await expect(
+    inputs.getByText(/hinge is the end that stays fixed/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(391);
+  await button(/^Exit routes/).click();
+  await button(/^Door swings/).click();
+  await expect(page.getByLabel("Preview hinge")).toBeVisible();
+  await expect(page.getByText(/fixed pivot/)).toBeVisible();
+  await expect(page.getByLabel("Preview swing")).toHaveAccessibleDescription(
+    /space the door sweeps/,
+  );
+});

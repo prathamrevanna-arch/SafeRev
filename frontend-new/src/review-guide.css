@@ -1,0 +1,193 @@
+.review-kicker {
+  display: block;
+  color: #9fe2d2;
+  font: 600 11px/1.35 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.review-workflow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border: 1px solid #303536;
+  border-radius: 6px;
+  background: #121617;
+}
+.review-workflow p,
+.review-inputs header p,
+.upload-format-guide {
+  margin: 0;
+  color: #bdcaca;
+  font: 14px/1.5 var(--sans);
+}
+.review-workflow p b {
+  color: #f2f8f6;
+}
+.review-workflow .quiet-button {
+  min-height: 36px;
+}
+.review-tool-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 10px 0;
+  background: #101516;
+}
+.review-tool-heading p,
+.exit-tool-strip p {
+  margin: 0;
+  color: #b5c8c5;
+  font: 13px/1.4 var(--sans);
+}
+.review-page .plan-review .plan-modes button {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  gap: 3px;
+  padding: 6px 9px;
+}
+.plan-modes .review-tool-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-weight: 650;
+}
+.plan-modes button small,
+.review-field-hint {
+  color: #b4c7c4;
+  font: 12px/1.4 var(--sans);
+}
+.plan-modes button[aria-pressed="true"] small {
+  color: #cae7df;
+}
+.exit-tool-strip {
+  padding: 5px 8px;
+  background: #192121;
+}
+.exit-tool-strip p {
+  padding: 3px 4px 0;
+}
+.plan-tip b {
+  margin-right: 5px;
+  color: #e4fbf5;
+}
+.equipment-panel .review-field-hint {
+  display: block;
+  margin: 3px 0 12px;
+}
+.equipment-panel .door-read-guide {
+  padding: 9px 11px;
+  background: #192825;
+  border-left: 2px solid #6fbcaa;
+}
+.equipment-panel .plan-settings label.review-limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(68px, 82px);
+  align-items: start;
+  gap: 4px 8px;
+}
+.review-limit small {
+  grid-column: 1/-1;
+  color: #b4c7c4;
+  font-size: 12px;
+}
+.review-inputs {
+  margin-top: 10px;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid #303536;
+  border-radius: 8px;
+  background: #111617;
+}
+.review-inputs h2 {
+  margin: 4px 0 6px;
+  color: #f2f8f6;
+  font: 500 clamp(20px, 2.4vw, 30px)/1.16 var(--sans);
+  scroll-margin-top: 76px;
+}
+.review-inputs .sr-settings {
+  padding: 0 12px 10px;
+}
+.review-inputs .sr-settings > summary,
+.element-group > summary {
+  padding: 11px 0;
+  font: 600 15px/1.35 var(--sans);
+  color: #eef5f3;
+}
+.review-inputs summary small {
+  color: #b4c7c4;
+  font: 400 12px/1.4 var(--sans);
+  margin-left: 8px;
+}
+.details-intro {
+  margin: 2px 0 10px;
+  color: #b4c7c4;
+  font: 13px/1.5 var(--sans);
+}
+.element-groups {
+  display: grid;
+  gap: 7px;
+}
+.element-group {
+  min-width: 0;
+  border: 1px solid #344541;
+  background: #17201f;
+  border-radius: 6px;
+  padding: 0 12px;
+}
+.review-inputs .settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  align-items: start;
+  gap: 13px 17px;
+}
+.review-inputs .settings-fields > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.review-inputs .settings-fields > label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.review-inputs .settings-fields input:not([type="checkbox"]),
+.review-inputs .settings-fields select {
+  width: 100%;
+  min-height: 39px;
+}
+.review-inputs .settings-fields > p {
+  grid-column: 1/-1;
+}
+.details-save {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 11px;
+  color: #b4c7c4;
+}
+.upload-format-guide {
+  margin-top: -12px;
+}
+.upload-format-guide b {
+  color: #f2f8f6;
+}
+@media (max-width: 680px) {
+  .review-workflow {
+    align-items: stretch;
+  }
+  .review-page .plan-review .plan-modes button {
+    min-height: 49px;
+  }
+  .review-inputs .sr-settings > summary small {
+    display: block;
+    margin: 2px 0 0 16px;
+  }
+  .review-tool-heading p {
+    font-size: 12px;
+  }
+}
