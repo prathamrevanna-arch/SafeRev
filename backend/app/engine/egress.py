@@ -167,6 +167,21 @@ def pinch(corridor, obstacles, sweep):
     return best
 
 
+def door_sector(e):
+    p = e.properties
+    a, b = e.geometry.coordinates
+    if p.hinge == "end":
+        a, b = b, a
+    radius = p.width_m or math.dist(a, b)
+    angle = math.atan2(b[1] - a[1], b[0] - a[0])
+    sign = 1 if p.swing_side == "left" else -1
+    arc = [
+        (a[0] + radius * math.cos(t), a[1] + radius * math.sin(t))
+        for t in np.linspace(angle, angle + sign * math.pi / 2, 33)
+    ]
+    return a, arc, sh.Polygon([a, *arc])
+
+
 def audit_doors(req, nav):
     doors = [e for e in req.plan.elements if e.type == "door"]
     if len(doors) > 100:
@@ -188,6 +203,10 @@ def audit_doors(req, nav):
             "hits": [],
             "arc": [],
         }
+        if p.ifc_door_operation_issue:
+            row["unknown"] = True
+            row["notes"].append("Unsupported or conflicting IFC door operation.")
+            continue
         sweep = door_sweep(e)
         if (
             sweep is None
@@ -196,18 +215,8 @@ def audit_doors(req, nav):
         ):
             row["unknown"] = True
             continue
-        a, b = e.geometry.coordinates
-        if p.hinge == "end":
-            a, b = b, a
-        radius = p.width_m or math.dist(a, b)
-        angle = math.atan2(b[1] - a[1], b[0] - a[0])
-        sign = 1 if p.swing_side == "left" else -1
-        arc = [
-            (a[0] + radius * math.cos(t), a[1] + radius * math.sin(t))
-            for t in np.linspace(angle, angle + sign * math.pi / 2, 33)
-        ]
+        a, arc, sector = door_sector(e)
         row.update(hinge=a, arc=arc)
-        sector = sh.Polygon([a, *arc])
         sectors[e.id] = sector
         for key, shape in blocks.items():
             if (

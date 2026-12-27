@@ -1,0 +1,123 @@
+.conditional {
+  margin: 16px 0;
+  padding: 16px;
+  background: #11232c;
+  color: #e8f3f5;
+  border: 1px solid #43616b;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.conditional summary {
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
+  color: #98ead9;
+}
+.conditional p,
+.conditional small,
+.conditional h4 {
+  color: #d4e6eb;
+  line-height: 1.5;
+  margin: 12px 0;
+}
+.cr-actions,
+.cr-move {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cr-move {
+  padding: 12px 0;
+  border-bottom: 1px solid #39525d;
+  font-size: 14px;
+}
+.cr-move strong {
+  background: #493d20;
+  color: #ffe098;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.cr-move strong[data-status="PASSES_ALL_TESTED"] {
+  background: #15463e;
+  color: #91efd1;
+}
+.cr-move strong[data-status="REJECTED"] {
+  background: #502d35;
+  color: #ffc2bc;
+}
+.cr-move strong[data-status="NOT_VERIFIED"] {
+  background: #364452;
+  color: #edf6fa;
+}
+.cr-move small {
+  flex-basis: 100%;
+  margin: 0;
+}
+.conditional :is(.cr-actions, .cr-move) button {
+  margin: 0;
+  min-height: 40px;
+  height: auto;
+  padding: 9px 12px;
+  white-space: normal;
+  border-radius: 6px;
+  border: 1px solid #65848f;
+  color: #f2f9fb;
+  background: #1b333e;
+  cursor: pointer;
+}
+.conditional
+  :is(.cr-actions, .cr-move)
+  button:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
+  background: #184c50;
+  border-color: #76ddcb;
+}
+.cr-move button {
+  margin-left: auto !important;
+}
+.cr-evidence .cr-actions {
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+.cr-evidence .cr-actions button {
+  flex: 1 1 245px;
+  text-align: left;
+  display: block;
+  min-width: 0;
+}
+.cr-evidence span {
+  display: block;
+  font-weight: 400;
+  line-height: 1.45;
+  font-size: 13px;
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .conditional {
+    padding: 10px;
+  }
+  .cr-move button {
+    width: 100%;
+  }
+}
+
+.cr-move .cr-shift {
+  flex-basis: auto;
+  font-variant-numeric: tabular-nums;
+}
+.conditional .cr-evidence h4 {
+  font: 600 18px/1.3 var(--sans);
+}
+.conditional .cr-evidence {
+  scroll-margin-top: 90px;
+}
+.conditional .cr-evidence .sr-viewer {
+  height: auto;
+  min-height: 0;
+}
+.conditional .cr-evidence .sr-frame {
+  flex: none;
+  height: clamp(300px, 48vh, 430px);
+}

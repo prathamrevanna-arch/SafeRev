@@ -200,6 +200,22 @@
             "default": null,
             "title": "Hinge"
           },
+          "ifc_door_operation_issue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "UNSUPPORTED",
+                  "CONFLICTING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ifc Door Operation Issue"
+          },
           "movable": {
             "anyOf": [
               {
@@ -1855,6 +1871,22 @@
             ],
             "default": null,
             "title": "Hinge"
+          },
+          "ifc_door_operation_issue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "UNSUPPORTED",
+                  "CONFLICTING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ifc Door Operation Issue"
           },
           "movable": {
             "anyOf": [

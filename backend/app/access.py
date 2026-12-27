@@ -43,12 +43,24 @@ def guard(request: Request):
             require_project(row[0])
     if request.method == "POST":
         expensive = request.url.path.endswith(("/agnes/runs", "/alternatives", "/egress"))
+        conditional = request.url.path.rstrip("/").endswith("/conditional-repair")
+        ifc = request.url.path.rstrip("/").endswith("/layouts/ifc/import")
         study = request.url.path.endswith("/study")
         minute = int(time.time() // 60)
         with connect() as db:
             db.execute("DELETE FROM quotas WHERE window<?", (minute - 1,))
             for bucket, limit in [
                 (identity.get(), 120),
+                *(
+                    [("all-conditional", 30), ("conditional-" + identity.get(), 8)]
+                    if conditional
+                    else []
+                ),
+                *(
+                    [("all-ifc", 30), ("ifc-" + identity.get(), 8)]
+                    if ifc
+                    else []
+                ),
                 *(
                     [("all-studies", 90), ("studies-" + identity.get(), 24)]
                     if study

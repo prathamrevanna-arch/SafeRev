@@ -4,6 +4,7 @@ import type {
   LayoutDocument,
   RuleFinding,
 } from "../contracts/schema";
+import { ConditionalPanel } from "./ConditionalPanel";
 import { lazy, Suspense } from "react";
 const PlanViewer = lazy(() => import("./PlanViewer"));
 export function Delta({
@@ -145,6 +146,11 @@ export function CandidatePanel({
             </button>
           ))}
         </div>
+        <ConditionalPanel
+          key={agnesResult.run_id + ":" + agnesResult.result?.verification_id + ":" + layout?.layout_version_id}
+          plan={layout}
+          run={agnesResult}
+        />
         <h3>
           {verification?.status === "RESOLVED"
             ? "Target resolved on the candidate"

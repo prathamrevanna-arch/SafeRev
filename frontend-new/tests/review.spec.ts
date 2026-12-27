@@ -232,8 +232,7 @@ test("single plan uses the equipment draft for Agnes and explains its markers", 
     ],
   };
   await page
-    .locator("input[type=file]")
-    .first()
+    .locator('input[type=file][accept*=".json"]')
     .setInputFiles({
       name: "single.json",
       mimeType: "application/json",
@@ -296,8 +295,7 @@ test("3D route scenarios use an uploaded plan and keep the source intact", async
     ).replace(/^\\uFEFF/, ""),
   );
   await page
-    .locator("input[type=file]")
-    .first()
+    .locator('input[type=file][accept*=".json"]')
     .setInputFiles({
       name: "single.json",
       mimeType: "application/json",
@@ -368,8 +366,7 @@ test("two exits, blocked equipment and sign relays", async ({ page }, info) => {
     ).replace(/^\\uFEFF/, ""),
   );
   await page
-    .locator("input[type=file]")
-    .first()
+    .locator('input[type=file][accept*=".json"]')
     .setInputFiles({
       name: "single.json",
       mimeType: "application/json",

@@ -104,6 +104,7 @@ class ElementProperties(BaseModel):
     connects: tuple[str, str] | None = None
     occupiable: bool | None = None
     occupancy_count: int | None = Field(default=None, ge=0)
+    ifc_door_operation_issue: Literal["UNSUPPORTED", "CONFLICTING"] | None = None
     swing_direction: Literal["INWARD", "OUTWARD_TO_EXIT", "UNKNOWN"] | None = None
     spine: list[Point2D] | None = Field(default=None, max_length=1024)
     equipment_kind: str | None = None

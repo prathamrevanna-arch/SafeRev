@@ -47,7 +47,12 @@ def door_sweep(e):
     from shapely.geometry import Polygon
 
     p = e.properties
-    if e.geometry.kind != "linestring" or not p.hinge or not p.swing_side:
+    if (
+        e.geometry.kind != "linestring"
+        or p.ifc_door_operation_issue
+        or not p.hinge
+        or not p.swing_side
+    ):
         return None
     a, b = e.geometry.coordinates[0], e.geometry.coordinates[-1]
     if p.hinge == "end":

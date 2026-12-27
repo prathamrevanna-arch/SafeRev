@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.app.access import identity
 from backend.app.db import connect
+from backend.app.engine import conditional
 from backend.app.engine.egress import EgressRequest
 from backend.app.engine.egress import run as run_egress
 from backend.app.engine.geometry import GeometryValidationError, validate_geometry
@@ -28,6 +29,7 @@ from backend.app.importers.dxf_importer import (
     import_staged_dxf,
     stage_dxf,
 )
+from backend.app.importers.ifc_importer import MAX_BYTES, import_ifc
 from backend.app.models.layout import (
     DemoScenario,
     DemoScenarioDetail,
@@ -267,6 +269,22 @@ def upload_layout(project_id: str, payload: LayoutUpload):
     }
 
 
+@router.post("/projects/{project_id}/layouts/ifc/import", status_code=201)
+def import_ifc_upload(project_id: str, file: Annotated[UploadFile, File()]):
+    get_project(project_id)
+    if Path(file.filename or "").suffix.lower() != ".ifc":
+        raise HTTPException(415, "Upload a .ifc file.")
+    content = file.file.read(MAX_BYTES + 1)
+    if len(content) > MAX_BYTES:
+        raise HTTPException(413, "IFC uploads are limited to 4 MiB.")
+    try:
+        layout, _ = validate_geometry(import_ifc(content))
+    except (GeometryValidationError, ValueError) as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    saved = upload_layout(project_id, LayoutUpload(version_label="B", layout_document=layout))
+    return {**saved, "layout": layout}
+
+
 @router.post("/projects/{project_id}/layouts/dxf/inspect")
 def inspect_dxf_upload(project_id: str, file: Annotated[UploadFile, File()]):
     get_project(project_id)
@@ -340,6 +358,20 @@ def import_dxf_upload(project_id: str, payload: DxfImportRequest):
         "layout": normalized.model_dump(mode="json"),
         "warnings": all_warnings,
     }
+
+
+@router.post("/conditional-repair")
+def preview_conditional(
+    request: conditional.Preview | conditional.Example,
+    expected_fingerprint: str | None = None,
+) -> conditional.Report:
+    if isinstance(request, conditional.Example):
+        request = (
+            conditional.joint_fixture()
+            if request.example == "joint"
+            else conditional.fixture(request.answer)
+        )
+    return conditional.bounded_preview(request, expected_fingerprint)
 
 
 @router.post("/egress")

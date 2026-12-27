@@ -13,6 +13,7 @@ export interface ElementProperties {
   front_face?: "N"|"E"|"S"|"W"|null;
   hinge?: "start"|"end"|null;
   swing_side?: "left"|"right"|null;
+  ifc_door_operation_issue?: "UNSUPPORTED" | "CONFLICTING" | null;
   movable?: boolean | null;
   thickness_m?: number | null;
   width_m?: number | null;
@@ -321,4 +322,55 @@ export interface RevisionImpactTrace {
   changed_element_ids: string[];
   potentially_affected_rules: RuleImpact[];
   full_evaluation_note: string;
+}
+
+export type SwingSide = "left" | "right";
+export interface RepairMove { id: string; dx: number; dy: number; angle_deg?: 0 | 90 | 180 | 270 }
+export interface RepairPreview {
+  plan: LayoutDocument;
+  furniture_id: string;
+  route_id: string;
+  detail: {
+    door_id: string;
+    field: "swing_side";
+    allowed_values: SwingSide[];
+    source: string;
+    confirmed: boolean;
+  };
+  additional?: (RepairPreview["detail"] | {
+    door_id: string;
+    field: "hinge";
+    allowed_values: ("start" | "end")[];
+    source: string;
+    confirmed: boolean;
+  })[];
+  moves: RepairMove[];
+}
+export interface RepairEvidence {
+  failed: string[];
+  doors: { id: string; hits: string[]; pinches: { id: string; original: number; remaining: number; point: Point2D }[] }[];
+}
+export interface RepairReport {
+  compute: {
+    mode: "exhaustive" | "equivalence_reuse";
+    whole_checks: number;
+    reused_checks: number;
+    overhead_ms: number;
+    runtime_ms: number;
+  };
+  request: RepairPreview;
+  fingerprint: string;
+  stale: boolean;
+  next_field: string | null;
+  profile_id: string;
+  checks: string[];
+  question: string | null;
+  candidates: {
+    move: RepairMove;
+    status: "PASSES_ALL_TESTED" | "DEPENDS_ON_ANSWER" | "REJECTED" | "NOT_VERIFIED";
+    reason: string | null;
+    interacting: string[];
+    contrasts: Record<string, [number, number]>;
+    cases: { answers: Record<string, string>; moved: LayoutElement; swing_side: SwingSide; passed: boolean; reasons: string[]; before: RepairEvidence; after: RepairEvidence }[];
+  }[];
 }

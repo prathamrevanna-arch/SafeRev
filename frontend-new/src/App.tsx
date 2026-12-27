@@ -1,3 +1,5 @@
+import { IfcUpload, prepareIfc } from "./IfcUpload";
+import { ConditionalPanel } from "./ConditionalPanel";
 import { useRanking } from "./useRanking";
 import { CandidatePanel, Delta } from "./CandidatePanel";
 import { DxfLayerMapper, mappedDxfLayers } from "./DxfLayerMapper";
@@ -2367,6 +2369,9 @@ export default function App() {
                                         )}
                                       </pre>
                                     </details>
+                                    {!pending && finding.status === "FAIL" && finding.rule_id === "EXIT_OBSTRUCTION" && (
+                                      <ConditionalPanel plan={layout} target={finding.finding_key} />
+                                    )}
                                     {finding.status === "FAIL" &&
                                       !["EXT", "HEADS", "R05", "R06"].includes(
                                         finding.rule_id,
@@ -2762,8 +2767,8 @@ export default function App() {
                   <h1>Bring in a plan.</h1>
 
                   <p>
-                    Add a SafeRev JSON plan or inspect a CAD DXF drawing. Select
-                    the review type first.
+                    Choose JSON or DXF, or import a single IFC floor directly
+                    (SI units, up to 4 MiB). IFC needs no layer mapping.
                   </p>
                 </div>
                 <section className="add-plans-card">
@@ -2813,6 +2818,12 @@ export default function App() {
                       >
                         CAD DXF
                       </button>
+                      {mode === "single" && (
+                        <IfcUpload
+                          disabled={busy || !apiReady || !projectId || !profileId}
+                          onFile={(file) => void runReview(() => prepareIfc(projectId, profileId, file))}
+                        />
+                      )}
                     </div>
                   </div>
                   <p className="upload-format-guide">

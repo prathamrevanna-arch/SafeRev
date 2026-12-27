@@ -202,6 +202,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  conditional: (body: import("../contracts/schema").RepairPreview | {example: "D2" | "joint"}, signal: AbortSignal, expected?: string) =>
+    request<import("../contracts/schema").RepairReport>("/conditional-repair" + (expected ? "?expected_fingerprint=" + encodeURIComponent(expected) : ""), {
+      method: "POST", body: JSON.stringify(body), signal,
+    }),
   egress: (
     body: {
       plan: LayoutDocument;
@@ -360,6 +364,14 @@ export const api = {
     request<Record<string, unknown>>(
       `/projects/${encodeURIComponent(project_id)}/report?offset=${offset}${version ? "&layout_version_id=" + encodeURIComponent(version) : ""}`,
     ),
+  importIfc: (projectId: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<SavedLayout & { layout: LayoutDocument }>(
+      `/projects/${encodeURIComponent(projectId)}/layouts/ifc/import`,
+      { method: "POST", body },
+    );
+  },
   inspectDxf: (project_id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
